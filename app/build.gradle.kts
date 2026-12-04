@@ -13,8 +13,8 @@ android {
     applicationId = "com.example.kugsyz"
     minSdk = 24
     targetSdk = 36
-    versionCode = System.getenv("LATEST_BUILD")?.toIntOrNull() ?: 5
-    versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.4"
+    versionCode = System.getenv("LATEST_BUILD")?.toIntOrNull() ?: 6
+    versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.5"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

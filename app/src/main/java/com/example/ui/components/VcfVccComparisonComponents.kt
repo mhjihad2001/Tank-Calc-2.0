@@ -432,6 +432,18 @@ fun VcfVccTableEditorDialog(
   val settings by repository.settings.collectAsState()
   val haptics = rememberHapticController()
 
+  var isAuthorized by remember { mutableStateOf(AuthSession.isUnlocked()) }
+  if (!isAuthorized) {
+    PasswordDialog(
+      title = "Configuration Protected",
+      message = "Enter master password to access & edit VCC, VCF30 & ASTM tables:",
+      storedHash = settings.passwordHash,
+      onDismiss = onDismiss,
+      onSuccess = { isAuthorized = true }
+    )
+    return
+  }
+
   var selectedTab by remember { mutableIntStateOf(0) } // 0 = VCC, 1 = VCF30, 2 = ASTM VCF K0/K1
 
   var vccRows by remember(setup.vccTable) { mutableStateOf(setup.vccTable) }

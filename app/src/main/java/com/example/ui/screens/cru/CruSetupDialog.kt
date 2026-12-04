@@ -16,6 +16,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.CruLookupTables
 import com.example.data.TankRepository
+import com.example.ui.components.AuthSession
+import com.example.ui.components.PasswordDialog
 
 @Composable
 fun CruSetupDialog(
@@ -23,6 +25,18 @@ fun CruSetupDialog(
   onDismiss: () -> Unit
 ) {
   val currentTables by repository.cruLookupTables.collectAsState()
+  val settings by repository.settings.collectAsState()
+  var isAuthorized by remember { mutableStateOf(AuthSession.isUnlocked()) }
+  if (!isAuthorized) {
+    PasswordDialog(
+      title = "CRU Tables Protected",
+      message = "Enter master password to edit CRU Axens lookup tables:",
+      storedHash = settings.passwordHash,
+      onDismiss = onDismiss,
+      onSuccess = { isAuthorized = true }
+    )
+    return
+  }
   var showResetConfirm by remember { mutableStateOf(false) }
 
   // Editable state

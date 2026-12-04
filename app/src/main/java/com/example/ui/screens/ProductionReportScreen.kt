@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -25,10 +27,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -37,8 +42,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.*
 import com.example.engine.*
+import com.example.ui.components.AuthSession
 import com.example.ui.components.DualProductionLossCard
 import com.example.ui.components.IndustrialKeypadDock
 import com.example.ui.components.PasswordDialog
@@ -181,8 +188,19 @@ fun ProductionReportScreen(repository: TankRepository) {
   var showSavedDaysDialog by remember { mutableStateOf(false) }
   var showSetupPasswordDialog by remember { mutableStateOf(false) }
   var isSetupAuthenticated by remember { mutableStateOf(false) }
+  var pendingConfigAuthAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+  var showConfigPasswordDialog by remember { mutableStateOf(false) }
   var showTableDiffDialog by remember { mutableStateOf(false) }
   var inspectTank by remember { mutableStateOf<Tank?>(null) }
+
+  fun requireConfigAuth(action: () -> Unit) {
+    if (AuthSession.isUnlocked()) {
+      action()
+    } else {
+      pendingConfigAuthAction = action
+      showConfigPasswordDialog = true
+    }
+  }
 
   if (inspectTank != null) {
     BackHandler { inspectTank = null }
@@ -341,9 +359,10 @@ fun ProductionReportScreen(repository: TankRepository) {
           blendRecords = blendRecords,
           products = products,
           calibrationProvider = calibrationProvider,
-          onInspectTank = { inspectTank = it },
+          onInspectTank = { t -> requireConfigAuth { inspectTank = t } },
           onUpdateTank = { repository.saveTank(it) },
           onLogEdit = { act, tgt, det -> repository.logEditAction(act, tgt, det) },
+          onRequireConfigAuth = { action -> requireConfigAuth(action) },
           repository = repository
         )
         1 -> ProductionReportViewTab(
@@ -454,6 +473,11 @@ fun ProductionReportScreen(repository: TankRepository) {
           prevDateStr = prevDateStr,
           calcResult = temp30Result,
           settings = settings,
+          todaySnapshot = todaySnapshot,
+          onUpdateTodaySnapshot = { updated ->
+            todaySnapshot = updated
+            saveSnapshot(updated)
+          },
           onExportCsv = {
             val csv = ProductionReportExportUtils.formatErpCsv(erpRows, todaySnapshot.dateStr)
             val intent = ProductionReportExportUtils.exportCsvFile(context, "ERP_Balance_${todaySnapshot.dateStr}.csv", csv)
@@ -487,8 +511,10 @@ fun ProductionReportScreen(repository: TankRepository) {
           result = temp30Result,
           setup = setup,
           onToggleJetSko = { enabled ->
-            val updated = setup.copy(constants = setup.constants.copy(includeJetAndSkoInYield = enabled))
-            repository.saveProductionReportSetup(updated)
+            requireConfigAuth {
+              val updated = setup.copy(constants = setup.constants.copy(includeJetAndSkoInYield = enabled))
+              repository.saveProductionReportSetup(updated)
+            }
           }
         )
         5 -> ProductionReportSetupTab(
@@ -622,13 +648,31 @@ fun ProductionReportScreen(repository: TankRepository) {
   // Password Dialog for Setup Tab
   if (showSetupPasswordDialog) {
     PasswordDialog(
-      message = "Enter administrator password to edit production report setup:",
+      message = "Enter master password to access Production Report Setup:",
       storedHash = settings.passwordHash,
       onDismiss = { showSetupPasswordDialog = false },
       onSuccess = {
         isSetupAuthenticated = true
         showSetupPasswordDialog = false
         selectedTab = 5
+      }
+    )
+  }
+
+  // Password Dialog for protected Report configuration actions (Tank Role, Yield Toggle, Calibration)
+  if (showConfigPasswordDialog) {
+    PasswordDialog(
+      title = "Configuration Protected",
+      message = "Enter master password to modify configuration:",
+      storedHash = settings.passwordHash,
+      onDismiss = {
+        showConfigPasswordDialog = false
+        pendingConfigAuthAction = null
+      },
+      onSuccess = {
+        showConfigPasswordDialog = false
+        pendingConfigAuthAction?.invoke()
+        pendingConfigAuthAction = null
       }
     )
   }
@@ -707,6 +751,7 @@ fun ProductionReportInputTab(
   onInspectTank: (Tank) -> Unit,
   onUpdateTank: (Tank) -> Unit,
   onLogEdit: (String, String, String) -> Unit,
+  onRequireConfigAuth: (() -> Unit) -> Unit = { it() },
   repository: TankRepository
 ) {
   val context = LocalContext.current
@@ -1253,7 +1298,7 @@ fun ProductionReportInputTab(
                               TankRole.EXCLUDED -> MaterialTheme.colorScheme.surfaceVariant
                             },
                             shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.clickable { tankForRoleSheet = tank }
+                            modifier = Modifier.clickable { onRequireConfigAuth { tankForRoleSheet = tank } }
                           ) {
                             Text(
                               effRole.name.take(4),
@@ -4325,6 +4370,8 @@ fun ProductionReportErpTab(
   prevDateStr: String,
   calcResult: ProductionReportCalculationResult,
   settings: AppSettings,
+  todaySnapshot: ProductionReportDaySnapshot,
+  onUpdateTodaySnapshot: (ProductionReportDaySnapshot) -> Unit,
   onExportCsv: () -> Unit,
   onShareWhatsApp: () -> Unit = {},
   onDownloadPdf: () -> Unit,
@@ -4337,10 +4384,8 @@ fun ProductionReportErpTab(
   val unbalancedRows = erpRows.filter { abs(it.difference) > tol }
   val allBalanced = unbalancedRows.isEmpty()
 
-  val finishedCodes = listOf("LN", "REFORMATE", "JET", "SKO", "DIESEL", "LPG", "MS", "OCTANE", "DSN")
-  val finishedRows = erpRows.filter { it.itemCode in finishedCodes }
-  val rawCodes = listOf("COND_EXP", "COND_LOC", "NAPH_EXP", "NAPH_LOC")
-  val rawRows = erpRows.filter { it.itemCode in rawCodes }
+  val finishedRows = erpRows.filter { !it.isRaw }
+  val rawRows = erpRows.filter { it.isRaw }
 
   fun formatVal(v: Double): String = if (v == 0.0) "-" else String.format(Locale.US, "%,.1f", v)
 
@@ -4601,9 +4646,21 @@ fun ProductionReportErpTab(
       }
     }
 
-    // 5. Raw Materials Section
+    // 5. Raw Materials Section (Editable Cells)
     item {
-      Text("Raw Materials (Condensate & Naphtha)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = themeBlue)
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          "Raw Materials (Condensate & Naphtha)",
+          fontWeight = FontWeight.Bold,
+          style = MaterialTheme.typography.titleMedium,
+          color = themeBlue
+        )
+        Text(
+          "Editable Cells (@ 30 °C, L) — Tap Opening, Received, Processed, or Physical to edit inline. Book Closing = Opening + Received - Processed.",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
     }
 
     item {
@@ -4613,35 +4670,152 @@ fun ProductionReportErpTab(
             Row(
               modifier = Modifier
                 .background(Color(0xFF1E293B), RoundedCornerShape(4.dp))
-                .padding(vertical = 6.dp, horizontal = 4.dp)
+                .padding(vertical = 6.dp, horizontal = 4.dp),
+              verticalAlignment = Alignment.CenterVertically
             ) {
-              Text("Raw Material", fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.width(150.dp), style = MaterialTheme.typography.labelSmall)
-              Text("Opening", fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.End, modifier = Modifier.width(95.dp), style = MaterialTheme.typography.labelSmall)
-              Text("Received", fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.End, modifier = Modifier.width(95.dp), style = MaterialTheme.typography.labelSmall)
-              Text("Processed", fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.End, modifier = Modifier.width(95.dp), style = MaterialTheme.typography.labelSmall)
-              Text("Closing", fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.End, modifier = Modifier.width(105.dp), style = MaterialTheme.typography.labelSmall)
-              Text("Check", fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.width(90.dp), style = MaterialTheme.typography.labelSmall)
+              Text("Raw Material", fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.width(142.dp), style = MaterialTheme.typography.labelSmall)
+              Text("Opening ✎", fontWeight = FontWeight.Bold, color = Color(0xFF93C5FD), textAlign = TextAlign.End, modifier = Modifier.width(106.dp), style = MaterialTheme.typography.labelSmall)
+              Text("Received ✎", fontWeight = FontWeight.Bold, color = Color(0xFF93C5FD), textAlign = TextAlign.End, modifier = Modifier.width(106.dp), style = MaterialTheme.typography.labelSmall)
+              Text("Processed ✎", fontWeight = FontWeight.Bold, color = Color(0xFF93C5FD), textAlign = TextAlign.End, modifier = Modifier.width(106.dp), style = MaterialTheme.typography.labelSmall)
+              Text("Book Closing", fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.End, modifier = Modifier.width(96.dp), style = MaterialTheme.typography.labelSmall)
+              Text("Physical ✎", fontWeight = FontWeight.Bold, color = Color(0xFF93C5FD), textAlign = TextAlign.End, modifier = Modifier.width(106.dp), style = MaterialTheme.typography.labelSmall)
+              Text("Check", fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.width(92.dp), style = MaterialTheme.typography.labelSmall)
+              Text("Auto", fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.width(48.dp), style = MaterialTheme.typography.labelSmall)
             }
 
             rawRows.forEachIndexed { idx, r ->
               val isAlt = idx % 2 == 1
+              val other = todaySnapshot.otherData
+              val isOpOverridden = other.rawCategoryOpenings.containsKey(r.itemCode)
+              val isRecOverridden = other.rawCategoryReceipts.containsKey(r.itemCode)
+              val isProcOverridden = other.rawCategoryProcessed.containsKey(r.itemCode)
+              val isPhysOverridden = other.rawCategoryPhysicals.containsKey(r.itemCode)
+              val hasAnyOverride = isOpOverridden || isRecOverridden || isProcOverridden || isPhysOverridden
+              val isBalanced = abs(r.difference) <= tol
+
               Row(
                 modifier = Modifier
                   .background(if (isAlt) Color(0xFFF8FAFC) else Color.White)
-                  .padding(vertical = 5.dp, horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                  .padding(vertical = 4.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
               ) {
-                Text(r.itemName, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(150.dp), style = MaterialTheme.typography.bodySmall)
-                Text(formatVal(r.openingStock), textAlign = TextAlign.End, modifier = Modifier.width(95.dp), style = MaterialTheme.typography.bodySmall)
-                Text(formatVal(r.productionOrReceived), textAlign = TextAlign.End, modifier = Modifier.width(95.dp), style = MaterialTheme.typography.bodySmall)
-                Text(formatVal(r.internalUseOrEvap), textAlign = TextAlign.End, modifier = Modifier.width(95.dp), style = MaterialTheme.typography.bodySmall)
-                Text(formatVal(r.closingStock), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall)
+                Column(modifier = Modifier.width(138.dp)) {
+                  Text(r.itemName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  if (hasAnyOverride) {
+                    Text("Manual edit", style = MaterialTheme.typography.labelSmall, color = themeBlue, fontWeight = FontWeight.SemiBold)
+                  }
+                }
+
+                EditableErpRawCell(
+                  value = r.openingStock,
+                  dateKey = "${dateStr}_${r.itemCode}_op",
+                  isOverridden = isOpOverridden,
+                  testTag = "erp_raw_${r.itemCode}_opening",
+                  onCommit = { parsed ->
+                    val nextMap = other.rawCategoryOpenings.toMutableMap()
+                    if (parsed != null) nextMap[r.itemCode] = parsed else nextMap.remove(r.itemCode)
+                    onUpdateTodaySnapshot(todaySnapshot.copy(otherData = other.copy(rawCategoryOpenings = nextMap)))
+                  },
+                  modifier = Modifier.width(102.dp)
+                )
+
+                EditableErpRawCell(
+                  value = r.productionOrReceived,
+                  dateKey = "${dateStr}_${r.itemCode}_rec",
+                  isOverridden = isRecOverridden,
+                  testTag = "erp_raw_${r.itemCode}_received",
+                  onCommit = { parsed ->
+                    val nextMap = other.rawCategoryReceipts.toMutableMap()
+                    if (parsed != null) nextMap[r.itemCode] = parsed else nextMap.remove(r.itemCode)
+                    onUpdateTodaySnapshot(todaySnapshot.copy(otherData = other.copy(rawCategoryReceipts = nextMap)))
+                  },
+                  modifier = Modifier.width(102.dp)
+                )
+
+                EditableErpRawCell(
+                  value = r.internalUseOrEvap,
+                  dateKey = "${dateStr}_${r.itemCode}_proc",
+                  isOverridden = isProcOverridden,
+                  testTag = "erp_raw_${r.itemCode}_processed",
+                  onCommit = { parsed ->
+                    val nextMap = other.rawCategoryProcessed.toMutableMap()
+                    if (parsed != null) nextMap[r.itemCode] = parsed else nextMap.remove(r.itemCode)
+                    onUpdateTodaySnapshot(todaySnapshot.copy(otherData = other.copy(rawCategoryProcessed = nextMap)))
+                  },
+                  modifier = Modifier.width(102.dp)
+                )
+
+                Text(
+                  text = formatVal(r.closingStock),
+                  textAlign = TextAlign.End,
+                  fontWeight = FontWeight.Bold,
+                  style = MaterialTheme.typography.bodySmall,
+                  fontFamily = FontFamily.Monospace,
+                  modifier = Modifier.width(92.dp)
+                )
+
+                EditableErpRawCell(
+                  value = r.physicalStock,
+                  dateKey = "${dateStr}_${r.itemCode}_phys",
+                  isOverridden = isPhysOverridden,
+                  testTag = "erp_raw_${r.itemCode}_physical",
+                  onCommit = { parsed ->
+                    val nextMap = other.rawCategoryPhysicals.toMutableMap()
+                    if (parsed != null) nextMap[r.itemCode] = parsed else nextMap.remove(r.itemCode)
+                    onUpdateTodaySnapshot(todaySnapshot.copy(otherData = other.copy(rawCategoryPhysicals = nextMap)))
+                  },
+                  modifier = Modifier.width(102.dp)
+                )
+
                 Surface(
-                  color = Color(0xFFDCFCE7),
+                  color = if (isBalanced) Color(0xFFDCFCE7) else Color(0xFFFEF3C7),
                   shape = RoundedCornerShape(4.dp),
-                  modifier = Modifier.width(90.dp)
+                  modifier = Modifier.width(88.dp)
                 ) {
-                  Text("Balanced", textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, color = Color(0xFF16A34A), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(vertical = 2.dp))
+                  Text(
+                    if (isBalanced) "Balanced" else String.format(Locale.US, "Diff: %+,.0f", r.difference),
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isBalanced) Color(0xFF16A34A) else Color(0xFFD97706),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(vertical = 3.dp, horizontal = 2.dp)
+                  )
+                }
+
+                Box(modifier = Modifier.width(44.dp), contentAlignment = Alignment.Center) {
+                  if (hasAnyOverride) {
+                    IconButton(
+                      onClick = {
+                        val nextOp = other.rawCategoryOpenings.toMutableMap().apply { remove(r.itemCode) }
+                        val nextRec = other.rawCategoryReceipts.toMutableMap().apply { remove(r.itemCode) }
+                        val nextProc = other.rawCategoryProcessed.toMutableMap().apply { remove(r.itemCode) }
+                        val nextPhys = other.rawCategoryPhysicals.toMutableMap().apply { remove(r.itemCode) }
+                        onUpdateTodaySnapshot(
+                          todaySnapshot.copy(
+                            otherData = other.copy(
+                              rawCategoryOpenings = nextOp,
+                              rawCategoryReceipts = nextRec,
+                              rawCategoryProcessed = nextProc,
+                              rawCategoryPhysicals = nextPhys
+                            )
+                          )
+                        )
+                      },
+                      modifier = Modifier
+                        .size(32.dp)
+                        .testTag("erp_raw_${r.itemCode}_reset")
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.RestartAlt,
+                        contentDescription = "Reset ${r.itemName} overrides to Auto",
+                        tint = themeBlue,
+                        modifier = Modifier.size(18.dp)
+                      )
+                    }
+                  } else {
+                    Text("Auto", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                  }
                 }
               }
             }
@@ -4652,14 +4826,17 @@ fun ProductionReportErpTab(
               modifier = Modifier
                 .background(Color(0xFFE2E8F0), RoundedCornerShape(4.dp))
                 .padding(vertical = 6.dp, horizontal = 4.dp),
-              verticalAlignment = Alignment.CenterVertically
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-              Text("Total Raw Materials", fontWeight = FontWeight.Bold, modifier = Modifier.width(150.dp), style = MaterialTheme.typography.labelSmall)
-              Text(formatVal(rawRows.sumOf { it.openingStock }), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, modifier = Modifier.width(95.dp), style = MaterialTheme.typography.labelSmall)
-              Text(formatVal(rawRows.sumOf { it.productionOrReceived }), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, modifier = Modifier.width(95.dp), style = MaterialTheme.typography.labelSmall)
-              Text(formatVal(rawRows.sumOf { it.internalUseOrEvap }), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, modifier = Modifier.width(95.dp), style = MaterialTheme.typography.labelSmall)
-              Text(formatVal(rawRows.sumOf { it.closingStock }), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, modifier = Modifier.width(105.dp), style = MaterialTheme.typography.labelSmall)
-              Text("-", textAlign = TextAlign.Center, modifier = Modifier.width(90.dp), style = MaterialTheme.typography.labelSmall)
+              Text("Total Raw Materials", fontWeight = FontWeight.Bold, modifier = Modifier.width(138.dp), style = MaterialTheme.typography.labelSmall)
+              Text(formatVal(rawRows.sumOf { it.openingStock }), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, modifier = Modifier.width(102.dp), style = MaterialTheme.typography.labelSmall)
+              Text(formatVal(rawRows.sumOf { it.productionOrReceived }), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, modifier = Modifier.width(102.dp), style = MaterialTheme.typography.labelSmall)
+              Text(formatVal(rawRows.sumOf { it.internalUseOrEvap }), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, modifier = Modifier.width(102.dp), style = MaterialTheme.typography.labelSmall)
+              Text(formatVal(rawRows.sumOf { it.closingStock }), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, modifier = Modifier.width(92.dp), style = MaterialTheme.typography.labelSmall)
+              Text(formatVal(rawRows.sumOf { it.physicalStock }), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, modifier = Modifier.width(102.dp), style = MaterialTheme.typography.labelSmall)
+              Text("-", textAlign = TextAlign.Center, modifier = Modifier.width(88.dp), style = MaterialTheme.typography.labelSmall)
+              Text("", modifier = Modifier.width(44.dp))
             }
           }
         }
@@ -4750,6 +4927,102 @@ fun ProductionReportErpTab(
           Text("Quick WhatsApp / Telegram Summary", fontWeight = FontWeight.Bold)
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun EditableErpRawCell(
+  value: Double,
+  dateKey: String,
+  isOverridden: Boolean,
+  testTag: String,
+  onCommit: (Double?) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  fun formatEditable(v: Double): String =
+    if (abs(v) < 0.0001) "0"
+    else if (abs(v - v.toLong().toDouble()) < 0.001) v.toLong().toString()
+    else String.format(Locale.US, "%.1f", v)
+
+  var isFocused by remember { mutableStateOf(false) }
+  var text by remember(dateKey) { mutableStateOf(formatEditable(value)) }
+
+  LaunchedEffect(value, isOverridden, isFocused) {
+    if (!isFocused) {
+      val formatted = formatEditable(value)
+      if (text != formatted) {
+        text = formatted
+      }
+    }
+  }
+
+  val borderColor = when {
+    isFocused -> Color(0xFF0F4C81)
+    isOverridden -> Color(0xFF2563EB)
+    else -> Color(0xFFCBD5E1)
+  }
+  val bgColor = when {
+    isFocused -> Color(0xFFEFF6FF)
+    isOverridden -> Color(0xFFF0F7FF)
+    else -> Color(0xFFF8FAFC)
+  }
+
+  Surface(
+    shape = RoundedCornerShape(6.dp),
+    color = bgColor,
+    border = BorderStroke(if (isFocused || isOverridden) 1.5.dp else 1.dp, borderColor),
+    modifier = modifier.heightIn(min = 36.dp)
+  ) {
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 6.dp, vertical = 6.dp),
+      contentAlignment = Alignment.CenterEnd
+    ) {
+      BasicTextField(
+        value = text,
+        onValueChange = { raw ->
+          val normalized = raw.replace(',', '.')
+          text = normalized
+          val parsed = normalized.toDoubleOrNull()
+          if (parsed != null && parsed >= 0.0) {
+            onCommit(parsed)
+          }
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+          keyboardType = KeyboardType.Decimal,
+          imeAction = ImeAction.Done
+        ),
+        cursorBrush = SolidColor(Color(0xFF0F4C81)),
+        textStyle = TextStyle(
+          fontSize = 12.sp,
+          fontFamily = FontFamily.Monospace,
+          fontWeight = if (isOverridden || isFocused) FontWeight.Bold else FontWeight.Medium,
+          color = Color(0xFF0F172A),
+          textAlign = TextAlign.End
+        ),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag(testTag)
+          .onFocusChanged { focusState ->
+            if (!focusState.isFocused && isFocused) {
+              if (text.isBlank()) {
+                onCommit(null)
+              } else {
+                val parsed = text.toDoubleOrNull()
+                if (parsed != null && parsed >= 0.0) {
+                  onCommit(parsed)
+                  text = formatEditable(parsed)
+                } else {
+                  text = formatEditable(value)
+                }
+              }
+            }
+            isFocused = focusState.isFocused
+          }
+      )
     }
   }
 }

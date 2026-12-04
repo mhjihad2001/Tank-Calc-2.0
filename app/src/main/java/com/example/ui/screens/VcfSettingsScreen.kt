@@ -69,6 +69,21 @@ fun VcfSettingsScreen(
   var showChangePasswordDialog by remember { mutableStateOf(false) }
   var showAuthForPassword by remember { mutableStateOf(false) }
 
+  // Universal Configuration Auth Gate (all App Settings & ASTM Constants require Master Password)
+  val authRevision by AuthSession.sessionVersion.collectAsState()
+  val isSettingsUnlocked = remember(authRevision) { AuthSession.isUnlocked() }
+  var showSettingsPasswordDialog by remember { mutableStateOf(false) }
+  var pendingSettingsAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+  fun requireSettingsAuth(action: () -> Unit) {
+    if (AuthSession.isUnlocked()) {
+      action()
+    } else {
+      pendingSettingsAction = action
+      showSettingsPasswordDialog = true
+    }
+  }
+
   // Export verification dialog state (HIDDEN by default; unlocked ONLY via Master Password)
   var backupExportUnlocked by remember { mutableStateOf(false) }
   var showUnlockBackupExportDialog by remember { mutableStateOf(false) }
@@ -167,6 +182,26 @@ fun VcfSettingsScreen(
           onUnitChange = { repository.updateSettings(settings.copy(unit = it)) }
         )
       }
+      IconButton(
+        onClick = {
+          if (isSettingsUnlocked) {
+            AuthSession.lock()
+            backupExportUnlocked = false
+            haptics.trigger(com.example.engine.HapticEvent.MODE_SWITCH)
+            Toast.makeText(context, "Configuration locked", Toast.LENGTH_SHORT).show()
+          } else {
+            pendingSettingsAction = null
+            showSettingsPasswordDialog = true
+          }
+        },
+        modifier = Modifier.testTag("settings_lock_toggle_button")
+      ) {
+        Icon(
+          imageVector = if (isSettingsUnlocked) Icons.Default.LockOpen else Icons.Default.Lock,
+          contentDescription = if (isSettingsUnlocked) "Lock Configuration" else "Unlock Configuration",
+          tint = if (isSettingsUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+        )
+      }
     }
   ) {
     LazyColumn(
@@ -175,6 +210,91 @@ fun VcfSettingsScreen(
         .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+      // 0. Master Password Configuration Protection Banner
+      if (showSettings) {
+        item {
+          Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(
+              containerColor = if (isSettingsUnlocked) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+              } else {
+                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f)
+              }
+            ),
+            border = BorderStroke(
+              1.dp,
+              if (isSettingsUnlocked) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+              else MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+            ),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("settings_lock_banner")
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+              ) {
+                Icon(
+                  imageVector = if (isSettingsUnlocked) Icons.Default.VerifiedUser else Icons.Default.Lock,
+                  contentDescription = null,
+                  tint = if (isSettingsUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+                Column {
+                  Text(
+                    text = if (isSettingsUnlocked) "Configuration Unlocked" else "Configuration Locked",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isSettingsUnlocked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
+                  )
+                  Text(
+                    text = if (isSettingsUnlocked) {
+                      "Master Password active. All app, ERP, and calibration settings are editable."
+                    } else {
+                      "All app settings, constants, thresholds & tables require Master Password."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isSettingsUnlocked) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.9f)
+                  )
+                }
+              }
+              Spacer(modifier = Modifier.width(8.dp))
+              if (isSettingsUnlocked) {
+                OutlinedButton(
+                  onClick = {
+                    AuthSession.lock()
+                    backupExportUnlocked = false
+                    haptics.trigger(com.example.engine.HapticEvent.MODE_SWITCH)
+                    Toast.makeText(context, "Configuration locked", Toast.LENGTH_SHORT).show()
+                  },
+                  modifier = Modifier.testTag("lock_settings_button")
+                ) {
+                  Text("Lock")
+                }
+              } else {
+                Button(
+                  onClick = {
+                    pendingSettingsAction = null
+                    showSettingsPasswordDialog = true
+                  },
+                  modifier = Modifier.testTag("unlock_settings_button")
+                ) {
+                  Text("Unlock")
+                }
+              }
+            }
+          }
+        }
+      }
+
       // 1. Unit Settings Section
       if (showSettings) {
       item {
@@ -184,12 +304,25 @@ fun VcfSettingsScreen(
       item {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Selected Active Unit:", fontWeight = FontWeight.Bold)
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text("Selected Active Unit:", fontWeight = FontWeight.Bold)
+              if (!isSettingsUnlocked) {
+                TextButton(onClick = { pendingSettingsAction = null; showSettingsPasswordDialog = true }) {
+                  Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("Unlock to edit", style = MaterialTheme.typography.labelSmall)
+                }
+              }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               UnitType.values().forEach { u ->
                 FilterChip(
                   selected = settings.unit == u,
-                  onClick = { repository.updateSettings(settings.copy(unit = u)) },
+                  onClick = { requireSettingsAuth { repository.updateSettings(settings.copy(unit = u)) } },
                   label = { Text("${u.name} (${UnitUtils.unitLabel(u)})") }
                 )
               }
@@ -206,9 +339,14 @@ fun VcfSettingsScreen(
               OutlinedTextField(
                 value = settings.decimalPlacesL.toString(),
                 onValueChange = {
-                  val v = it.toIntOrNull() ?: 0
-                  repository.updateSettings(settings.copy(decimalPlacesL = v))
+                  if (isSettingsUnlocked) {
+                    val v = it.toIntOrNull() ?: 0
+                    repository.updateSettings(settings.copy(decimalPlacesL = v))
+                  } else {
+                    requireSettingsAuth {}
+                  }
                 },
+                readOnly = !isSettingsUnlocked,
                 label = { Text("Litres (L)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f)
@@ -216,9 +354,14 @@ fun VcfSettingsScreen(
               OutlinedTextField(
                 value = settings.decimalPlacesM3.toString(),
                 onValueChange = {
-                  val v = it.toIntOrNull() ?: 3
-                  repository.updateSettings(settings.copy(decimalPlacesM3 = v))
+                  if (isSettingsUnlocked) {
+                    val v = it.toIntOrNull() ?: 3
+                    repository.updateSettings(settings.copy(decimalPlacesM3 = v))
+                  } else {
+                    requireSettingsAuth {}
+                  }
                 },
+                readOnly = !isSettingsUnlocked,
                 label = { Text("Cubic Metres (m³)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f)
@@ -226,9 +369,14 @@ fun VcfSettingsScreen(
               OutlinedTextField(
                 value = settings.decimalPlacesBbl.toString(),
                 onValueChange = {
-                  val v = it.toIntOrNull() ?: 2
-                  repository.updateSettings(settings.copy(decimalPlacesBbl = v))
+                  if (isSettingsUnlocked) {
+                    val v = it.toIntOrNull() ?: 2
+                    repository.updateSettings(settings.copy(decimalPlacesBbl = v))
+                  } else {
+                    requireSettingsAuth {}
+                  }
                 },
+                readOnly = !isSettingsUnlocked,
                 label = { Text("Barrels (bbl)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f)
@@ -258,7 +406,7 @@ fun VcfSettingsScreen(
               }
               Switch(
                 checked = settings.performanceMode,
-                onCheckedChange = { repository.updateSettings(settings.copy(performanceMode = it)) }
+                onCheckedChange = { v -> requireSettingsAuth { repository.updateSettings(settings.copy(performanceMode = v)) } }
               )
             }
 
@@ -309,9 +457,11 @@ fun VcfSettingsScreen(
               }
               Switch(
                 checked = settings.useInAppKeyboard,
-                onCheckedChange = {
-                  haptics.trigger(com.example.engine.HapticEvent.MODE_SWITCH)
-                  repository.updateSettings(settings.copy(useInAppKeyboard = it))
+                onCheckedChange = { v ->
+                  requireSettingsAuth {
+                    haptics.trigger(com.example.engine.HapticEvent.MODE_SWITCH)
+                    repository.updateSettings(settings.copy(useInAppKeyboard = v))
+                  }
                 }
               )
             }
@@ -333,9 +483,11 @@ fun VcfSettingsScreen(
               }
               Switch(
                 checked = settings.hapticsEnabled,
-                onCheckedChange = {
-                  repository.updateSettings(settings.copy(hapticsEnabled = it))
-                  if (it) haptics.trigger(com.example.engine.HapticEvent.SUCCESS)
+                onCheckedChange = { v ->
+                  requireSettingsAuth {
+                    repository.updateSettings(settings.copy(hapticsEnabled = v))
+                    if (v) haptics.trigger(com.example.engine.HapticEvent.SUCCESS)
+                  }
                 }
               )
             }
@@ -355,8 +507,10 @@ fun VcfSettingsScreen(
                   FilterChip(
                     selected = settings.hapticIntensity == lvl,
                     onClick = {
-                      repository.updateSettings(settings.copy(hapticIntensity = lvl))
-                      haptics.trigger(com.example.engine.HapticEvent.KEY_TAP)
+                      requireSettingsAuth {
+                        repository.updateSettings(settings.copy(hapticIntensity = lvl))
+                        haptics.trigger(com.example.engine.HapticEvent.KEY_TAP)
+                      }
                     },
                     label = { Text(label, style = MaterialTheme.typography.labelSmall) }
                   )
@@ -522,7 +676,7 @@ fun VcfSettingsScreen(
                         }
                       }
                       OutlinedButton(
-                        onClick = { showCloudImportDialog = true },
+                        onClick = { requireSettingsAuth { showCloudImportDialog = true } },
                         enabled = !isQuickCloudSyncing
                       ) {
                         Text("Edit Link")
@@ -532,7 +686,7 @@ fun VcfSettingsScreen(
                 }
               } else {
                 Button(
-                  onClick = { showCloudImportDialog = true },
+                  onClick = { requireSettingsAuth { showCloudImportDialog = true } },
                   modifier = Modifier.fillMaxWidth()
                 ) {
                   Icon(Icons.Default.CloudDownload, contentDescription = null)
@@ -580,13 +734,15 @@ fun VcfSettingsScreen(
       }
 
       item {
-        Text("ASTM Table Standard", style = MaterialTheme.typography.titleSmall)
+        Text("ASTM Table Standard (Master Password Protected)", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           VcfTableType.values().forEach { table ->
             FilterChip(
               selected = settings.vcfTableType == table,
               onClick = {
-                repository.updateSettings(settings.copy(vcfTableType = table))
+                requireSettingsAuth {
+                  repository.updateSettings(settings.copy(vcfTableType = table))
+                }
               },
               label = { Text(table.name.replace("_", " ")) }
             )
@@ -674,7 +830,7 @@ fun VcfSettingsScreen(
           Text("Round VCF to 4 decimals (Standard)")
           Switch(
             checked = settings.roundVcfTo4Decimals,
-            onCheckedChange = { repository.updateSettings(settings.copy(roundVcfTo4Decimals = it)) }
+            onCheckedChange = { v -> requireSettingsAuth { repository.updateSettings(settings.copy(roundVcfTo4Decimals = v)) } }
           )
         }
       }
@@ -684,7 +840,7 @@ fun VcfSettingsScreen(
           Text("Round temperature to nearest 0.25 °C")
           Switch(
             checked = settings.roundTempTo025,
-            onCheckedChange = { repository.updateSettings(settings.copy(roundTempTo025 = it)) }
+            onCheckedChange = { v -> requireSettingsAuth { repository.updateSettings(settings.copy(roundTempTo025 = v)) } }
           )
         }
       }
@@ -695,7 +851,7 @@ fun VcfSettingsScreen(
         OutlinedButton(
           onClick = {
             haptics.trigger(HapticEvent.MODE_SWITCH)
-            showTableEditor = true
+            requireSettingsAuth { showTableEditor = true }
           },
           modifier = Modifier
             .fillMaxWidth()
@@ -711,9 +867,14 @@ fun VcfSettingsScreen(
         OutlinedTextField(
           value = settings.invalidInputThreshold.toString(),
           onValueChange = {
-            val v = it.toDoubleOrNull() ?: 1.0
-            repository.updateSettings(settings.copy(invalidInputThreshold = v))
+            if (isSettingsUnlocked) {
+              val v = it.toDoubleOrNull() ?: 1.0
+              repository.updateSettings(settings.copy(invalidInputThreshold = v))
+            } else {
+              requireSettingsAuth {}
+            }
           },
+          readOnly = !isSettingsUnlocked,
           label = { Text("Invalid Input Volume Threshold (L)") },
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
           modifier = Modifier.fillMaxWidth()
@@ -724,9 +885,14 @@ fun VcfSettingsScreen(
         OutlinedTextField(
           value = settings.lossThresholdPercent.toString(),
           onValueChange = {
-            val v = it.toDoubleOrNull() ?: 1.5
-            repository.updateSettings(settings.copy(lossThresholdPercent = v))
+            if (isSettingsUnlocked) {
+              val v = it.toDoubleOrNull() ?: 1.5
+              repository.updateSettings(settings.copy(lossThresholdPercent = v))
+            } else {
+              requireSettingsAuth {}
+            }
           },
+          readOnly = !isSettingsUnlocked,
           label = { Text("Loss % Threshold for RED Flag") },
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
           modifier = Modifier.fillMaxWidth()
@@ -761,7 +927,7 @@ fun VcfSettingsScreen(
             }
             Switch(
               checked = settings.yardSunlightMode,
-              onCheckedChange = { repository.updateSettings(settings.copy(yardSunlightMode = it)) }
+              onCheckedChange = { v -> requireSettingsAuth { repository.updateSettings(settings.copy(yardSunlightMode = v)) } }
             )
           }
         }
@@ -771,9 +937,14 @@ fun VcfSettingsScreen(
         OutlinedTextField(
           value = settings.dipOutlierThresholdMm.toString(),
           onValueChange = {
-            val v = it.toDoubleOrNull() ?: 500.0
-            repository.updateSettings(settings.copy(dipOutlierThresholdMm = v))
+            if (isSettingsUnlocked) {
+              val v = it.toDoubleOrNull() ?: 500.0
+              repository.updateSettings(settings.copy(dipOutlierThresholdMm = v))
+            } else {
+              requireSettingsAuth {}
+            }
           },
+          readOnly = !isSettingsUnlocked,
           label = { Text("Bulk Dip Outlier / Anomaly Threshold (Δ mm vs Previous Day)") },
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
           modifier = Modifier.fillMaxWidth()
@@ -783,7 +954,20 @@ fun VcfSettingsScreen(
       // Plant & Production Report / ERP Settings
       item {
         Divider()
-        Text("Plant & Production Report (ERP)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text("Plant & Production Report (ERP)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+          if (!isSettingsUnlocked) {
+            TextButton(onClick = { pendingSettingsAction = null; showSettingsPasswordDialog = true }) {
+              Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Unlock", style = MaterialTheme.typography.labelSmall)
+            }
+          }
+        }
       }
 
       item {
@@ -794,14 +978,16 @@ fun VcfSettingsScreen(
           Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
               value = settings.companyName,
-              onValueChange = { repository.updateSettings(settings.copy(companyName = it)) },
+              onValueChange = { if (isSettingsUnlocked) repository.updateSettings(settings.copy(companyName = it)) else requireSettingsAuth {} },
+              readOnly = !isSettingsUnlocked,
               label = { Text("Corporate Name in Reports") },
               modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
               value = settings.plantName,
-              onValueChange = { repository.updateSettings(settings.copy(plantName = it)) },
+              onValueChange = { if (isSettingsUnlocked) repository.updateSettings(settings.copy(plantName = it)) else requireSettingsAuth {} },
+              readOnly = !isSettingsUnlocked,
               label = { Text("Plant / Refinery Unit Name") },
               modifier = Modifier.fillMaxWidth()
             )
@@ -809,9 +995,14 @@ fun VcfSettingsScreen(
             OutlinedTextField(
               value = settings.erpToleranceL.toString(),
               onValueChange = {
-                val v = it.toDoubleOrNull() ?: 5.0
-                repository.updateSettings(settings.copy(erpToleranceL = v))
+                if (isSettingsUnlocked) {
+                  val v = it.toDoubleOrNull() ?: 5.0
+                  repository.updateSettings(settings.copy(erpToleranceL = v))
+                } else {
+                  requireSettingsAuth {}
+                }
               },
+              readOnly = !isSettingsUnlocked,
               label = { Text("ERP Stock Balance Tolerance (L)") },
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
               modifier = Modifier.fillMaxWidth()
@@ -821,21 +1012,24 @@ fun VcfSettingsScreen(
 
             OutlinedTextField(
               value = settings.signaturePreparedBy,
-              onValueChange = { repository.updateSettings(settings.copy(signaturePreparedBy = it)) },
+              onValueChange = { if (isSettingsUnlocked) repository.updateSettings(settings.copy(signaturePreparedBy = it)) else requireSettingsAuth {} },
+              readOnly = !isSettingsUnlocked,
               label = { Text("Prepared by") },
               modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
               value = settings.signatureCheckedBy,
-              onValueChange = { repository.updateSettings(settings.copy(signatureCheckedBy = it)) },
+              onValueChange = { if (isSettingsUnlocked) repository.updateSettings(settings.copy(signatureCheckedBy = it)) else requireSettingsAuth {} },
+              readOnly = !isSettingsUnlocked,
               label = { Text("Checked by") },
               modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
               value = settings.signatureApprovedBy,
-              onValueChange = { repository.updateSettings(settings.copy(signatureApprovedBy = it)) },
+              onValueChange = { if (isSettingsUnlocked) repository.updateSettings(settings.copy(signatureApprovedBy = it)) else requireSettingsAuth {} },
+              readOnly = !isSettingsUnlocked,
               label = { Text("Approved by") },
               modifier = Modifier.fillMaxWidth()
             )
@@ -1140,9 +1334,15 @@ fun VcfSettingsScreen(
               }
             }
 
-            // Optional configurable Update Source URL (in case repo/branch differs)
+            // Optional configurable Update Source URL (Master Password protected)
             TextButton(
-              onClick = { showUpdateSourceConfig = !showUpdateSourceConfig },
+              onClick = {
+                if (showUpdateSourceConfig) {
+                  showUpdateSourceConfig = false
+                } else {
+                  requireSettingsAuth { showUpdateSourceConfig = true }
+                }
+              },
               contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
             ) {
               Icon(
@@ -1161,7 +1361,8 @@ fun VcfSettingsScreen(
               Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                   value = updateManifestUrlDraft,
-                  onValueChange = { updateManifestUrlDraft = it },
+                  onValueChange = { if (isSettingsUnlocked) updateManifestUrlDraft = it else requireSettingsAuth {} },
+                  readOnly = !isSettingsUnlocked,
                   label = { Text("GitHub Repo or version.json URL") },
                   placeholder = { Text(AppUpdateManager.DEFAULT_MANIFEST_URL) },
                   singleLine = true,
@@ -1170,14 +1371,16 @@ fun VcfSettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                   Button(
                     onClick = {
-                      val normalized = if (updateManifestUrlDraft.isBlank()) {
-                        ""
-                      } else {
-                        AppUpdateManager.normalizeManifestUrl(updateManifestUrlDraft)
+                      requireSettingsAuth {
+                        val normalized = if (updateManifestUrlDraft.isBlank()) {
+                          ""
+                        } else {
+                          AppUpdateManager.normalizeManifestUrl(updateManifestUrlDraft)
+                        }
+                        repository.updateSettings(settings.copy(customUpdateManifestUrl = normalized))
+                        updateManifestUrlDraft = normalized
+                        Toast.makeText(context, "Update source saved.", Toast.LENGTH_SHORT).show()
                       }
-                      repository.updateSettings(settings.copy(customUpdateManifestUrl = normalized))
-                      updateManifestUrlDraft = normalized
-                      Toast.makeText(context, "Update source saved.", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.weight(1f)
                   ) {
@@ -1185,9 +1388,11 @@ fun VcfSettingsScreen(
                   }
                   OutlinedButton(
                     onClick = {
-                      repository.updateSettings(settings.copy(customUpdateManifestUrl = ""))
-                      updateManifestUrlDraft = ""
-                      Toast.makeText(context, "Reset to default GitHub repo.", Toast.LENGTH_SHORT).show()
+                      requireSettingsAuth {
+                        repository.updateSettings(settings.copy(customUpdateManifestUrl = ""))
+                        updateManifestUrlDraft = ""
+                        Toast.makeText(context, "Reset to default GitHub repo.", Toast.LENGTH_SHORT).show()
+                      }
                     }
                   ) {
                     Text("Reset Default")
@@ -1564,9 +1769,11 @@ fun VcfSettingsScreen(
         confirmButton = {
           if (hasIssues) {
             Button(onClick = {
-              repository.cleanStaleLinks()
-              diagnosticsReport = repository.runDiagnostics()
-              Toast.makeText(context, "Stale links cleaned successfully!", Toast.LENGTH_SHORT).show()
+              requireSettingsAuth {
+                repository.cleanStaleLinks()
+                diagnosticsReport = repository.runDiagnostics()
+                Toast.makeText(context, "Stale links cleaned successfully!", Toast.LENGTH_SHORT).show()
+              }
             }) {
               Text("Clean Stale Links")
             }
@@ -1574,6 +1781,23 @@ fun VcfSettingsScreen(
         },
         dismissButton = {
           TextButton(onClick = { showDiagnosticsDialog = false }) { Text("Close") }
+        }
+      )
+    }
+
+    if (showSettingsPasswordDialog) {
+      PasswordDialog(
+        title = "Configuration Authentication",
+        message = "Enter master password to modify app configuration or protected settings:",
+        storedHash = settings.passwordHash,
+        onDismiss = {
+          showSettingsPasswordDialog = false
+          pendingSettingsAction = null
+        },
+        onSuccess = {
+          showSettingsPasswordDialog = false
+          pendingSettingsAction?.invoke()
+          pendingSettingsAction = null
         }
       )
     }

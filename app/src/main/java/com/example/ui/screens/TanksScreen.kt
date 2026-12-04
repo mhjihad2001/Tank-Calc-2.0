@@ -121,13 +121,14 @@ fun TanksScreen(
         }
 
         OutlinedButton(
-          onClick = { showCalibrationInspector = true },
+          onClick = { requireAuth { showCalibrationInspector = true } },
           modifier = Modifier.weight(1.1f),
           contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
         ) {
           Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(4.dp))
           Text("Charts", style = MaterialTheme.typography.labelMedium)
+          Icon(Icons.Default.Lock, contentDescription = "Protected", modifier = Modifier.size(10.dp))
         }
 
         OutlinedButton(
@@ -190,7 +191,7 @@ fun TanksScreen(
                 }
               },
               onEditCalibration = {
-                calibrationEditorTankName = tank.name
+                requireAuth { calibrationEditorTankName = tank.name }
               }
             )
           }

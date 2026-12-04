@@ -14,9 +14,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.engine.SecurityUtils
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
 object AuthSession {
   private var lastUnlockTime: Long = 0L
   private const val TIMEOUT_MS = 10 * 60 * 1000L // 10 minutes
+  private val _sessionVersion = MutableStateFlow(0L)
+  val sessionVersion: StateFlow<Long> = _sessionVersion.asStateFlow()
 
   fun isUnlocked(): Boolean {
     if (System.currentTimeMillis() - lastUnlockTime < TIMEOUT_MS) {
@@ -27,10 +33,12 @@ object AuthSession {
 
   fun unlock() {
     lastUnlockTime = System.currentTimeMillis()
+    _sessionVersion.value++
   }
 
   fun lock() {
     lastUnlockTime = 0L
+    _sessionVersion.value++
   }
 }
 

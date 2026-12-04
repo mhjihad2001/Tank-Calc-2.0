@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,6 +29,8 @@ import com.example.data.*
 import com.example.engine.Calculators
 import com.example.engine.TankNameMatcher
 import com.example.engine.UnitUtils
+import com.example.ui.components.AuthSession
+import com.example.ui.components.PasswordDialog
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,6 +81,20 @@ fun CalibrationInspectorScreen(
   // Diagnostics test input
   var testDipInput by remember { mutableStateOf("154.5") }
   var runAuditForAll by remember { mutableStateOf(false) }
+
+  val authRevision by AuthSession.sessionVersion.collectAsState()
+  val isUnlocked = remember(authRevision) { AuthSession.isUnlocked() }
+  var showPasswordDialog by remember { mutableStateOf(false) }
+  var pendingAuthAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+  fun requireCalibAuth(action: () -> Unit) {
+    if (AuthSession.isUnlocked()) {
+      action()
+    } else {
+      pendingAuthAction = action
+      showPasswordDialog = true
+    }
+  }
 
   BackHandler {
     onBack()
@@ -152,14 +169,34 @@ fun CalibrationInspectorScreen(
           }
         },
         actions = {
-          // Quick save button
+          IconButton(
+            onClick = {
+              if (isUnlocked) {
+                AuthSession.lock()
+                Toast.makeText(context, "Calibration Editor locked", Toast.LENGTH_SHORT).show()
+              } else {
+                pendingAuthAction = null
+                showPasswordDialog = true
+              }
+            },
+            modifier = Modifier.testTag("calibration_lock_toggle_button")
+          ) {
+            Icon(
+              imageVector = if (isUnlocked) Icons.Default.LockOpen else Icons.Default.Lock,
+              contentDescription = if (isUnlocked) "Lock Calibration Editor" else "Unlock Calibration Editor",
+              tint = if (isUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+          }
+          // Quick save button (Master Password protected)
           IconButton(onClick = {
-            if (selectedTab == 0 && selectedTank?.type != TankType.N2_STORAGE) saveDipTableToTank()
-            else if (selectedTab == 1 && selectedTank?.type != TankType.N2_STORAGE) saveFractionsToTank()
-            else if (selectedTab == 0 && selectedTank?.type == TankType.N2_STORAGE) saveN2TableToTank()
-            else {
-              saveDipTableToTank()
-              saveFractionsToTank()
+            requireCalibAuth {
+              if (selectedTab == 0 && selectedTank?.type != TankType.N2_STORAGE) saveDipTableToTank()
+              else if (selectedTab == 1 && selectedTank?.type != TankType.N2_STORAGE) saveFractionsToTank()
+              else if (selectedTab == 0 && selectedTank?.type == TankType.N2_STORAGE) saveN2TableToTank()
+              else {
+                saveDipTableToTank()
+                saveFractionsToTank()
+              }
             }
           }) {
             Icon(Icons.Default.Save, contentDescription = "Save Changes", tint = MaterialTheme.colorScheme.primary)
@@ -201,6 +238,44 @@ fun CalibrationInspectorScreen(
         }
       }
 
+      if (!isUnlocked) {
+        Card(
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.weight(1f)
+            ) {
+              Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+              Text(
+                "Calibration edits require Master Password.",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onErrorContainer
+              )
+            }
+            TextButton(
+              onClick = {
+                pendingAuthAction = null
+                showPasswordDialog = true
+              },
+              modifier = Modifier.testTag("calibration_unlock_banner_button")
+            ) {
+              Text("Unlock")
+            }
+          }
+        }
+      }
+
       if (selectedTank == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           Text("No tank selected or no tanks available in repository.")
@@ -219,23 +294,29 @@ fun CalibrationInspectorScreen(
             FilterChip(
               selected = selectedTank.dipCalibrationMode == DipCalibrationMode.AUTO,
               onClick = {
-                repository.addOrUpdateTank(selectedTank.copy(dipCalibrationMode = DipCalibrationMode.AUTO))
+                requireCalibAuth {
+                  repository.addOrUpdateTank(selectedTank.copy(dipCalibrationMode = DipCalibrationMode.AUTO))
+                }
               },
               label = { Text(if (isDirectMm && selectedTank.dipCalibrationMode == DipCalibrationMode.AUTO) "Auto (1mm)" else "Auto", style = MaterialTheme.typography.labelSmall) }
             )
             FilterChip(
               selected = selectedTank.dipCalibrationMode == DipCalibrationMode.DIRECT_1MM,
               onClick = {
-                repository.addOrUpdateTank(selectedTank.copy(dipCalibrationMode = DipCalibrationMode.DIRECT_1MM))
-                Toast.makeText(context, "${selectedTank.name}: Direct 1mm (No Fraction)", Toast.LENGTH_SHORT).show()
+                requireCalibAuth {
+                  repository.addOrUpdateTank(selectedTank.copy(dipCalibrationMode = DipCalibrationMode.DIRECT_1MM))
+                  Toast.makeText(context, "${selectedTank.name}: Direct 1mm (No Fraction)", Toast.LENGTH_SHORT).show()
+                }
               },
               label = { Text("Direct 1mm", style = MaterialTheme.typography.labelSmall) }
             )
             FilterChip(
               selected = selectedTank.dipCalibrationMode == DipCalibrationMode.BASE_10MM_PLUS_FRACTION,
               onClick = {
-                repository.addOrUpdateTank(selectedTank.copy(dipCalibrationMode = DipCalibrationMode.BASE_10MM_PLUS_FRACTION))
-                Toast.makeText(context, "${selectedTank.name}: 10mm + Fraction", Toast.LENGTH_SHORT).show()
+                requireCalibAuth {
+                  repository.addOrUpdateTank(selectedTank.copy(dipCalibrationMode = DipCalibrationMode.BASE_10MM_PLUS_FRACTION))
+                  Toast.makeText(context, "${selectedTank.name}: 10mm + Fraction", Toast.LENGTH_SHORT).show()
+                }
               },
               label = { Text("10mm+Frac", style = MaterialTheme.typography.labelSmall) }
             )
@@ -289,6 +370,7 @@ fun CalibrationInspectorScreen(
             DipChartEditorTab(
               tank = selectedTank,
               dipRows = dipRows,
+              onRequireAuth = { action -> requireCalibAuth(action) },
               onAddPoint = { dip, vol ->
                 val newRow = DipRow(dipMm = dip, volumes = mapOf(selectedTank.name to vol))
                 dipRows = (dipRows.filter { it.dipMm != dip } + newRow).sortedBy { it.dipMm }
@@ -356,6 +438,8 @@ fun CalibrationInspectorScreen(
               FractionsEditorTab(
                 tank = selectedTank,
                 fracValues = fracValues,
+                isUnlocked = isUnlocked,
+                onRequireAuth = { action -> requireCalibAuth(action) },
                 onValueChange = { mm, text ->
                   fracValues[mm] = text
                 },
@@ -376,6 +460,7 @@ fun CalibrationInspectorScreen(
             N2ChartEditorTab(
               tank = selectedTank,
               n2Rows = n2Rows,
+              onRequireAuth = { action -> requireCalibAuth(action) },
               onAddPoint = { h, vol ->
                 val newRow = N2Row(heightMm = h, volumes = mapOf(selectedTank.name to vol))
                 n2Rows = (n2Rows.filter { it.heightMm != h } + newRow).sortedBy { it.heightMm }
@@ -411,6 +496,23 @@ fun CalibrationInspectorScreen(
         }
       }
     }
+
+    if (showPasswordDialog) {
+      PasswordDialog(
+        title = "Master Password Required",
+        message = "Enter master password to unlock tank calibration configuration:",
+        storedHash = settings.passwordHash,
+        onDismiss = {
+          showPasswordDialog = false
+          pendingAuthAction = null
+        },
+        onSuccess = {
+          showPasswordDialog = false
+          pendingAuthAction?.invoke()
+          pendingAuthAction = null
+        }
+      )
+    }
   }
 }
 
@@ -418,6 +520,7 @@ fun CalibrationInspectorScreen(
 fun DipChartEditorTab(
   tank: Tank,
   dipRows: List<DipRow>,
+  onRequireAuth: (() -> Unit) -> Unit,
   onAddPoint: (Double, Double) -> Unit,
   onEditPoint: (Int, Double, Double) -> Unit,
   onDeletePoint: (Int) -> Unit,
@@ -437,7 +540,7 @@ fun DipChartEditorTab(
     ) {
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Button(
-          onClick = { showAddDialog = true },
+          onClick = { onRequireAuth { showAddDialog = true } },
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
         ) {
           Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -445,7 +548,7 @@ fun DipChartEditorTab(
           Text("Add Point")
         }
         OutlinedButton(
-          onClick = { showPasteDialog = true },
+          onClick = { onRequireAuth { showPasteDialog = true } },
           contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
         ) {
           Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -454,7 +557,7 @@ fun DipChartEditorTab(
         }
       }
       Button(
-        onClick = onSave,
+        onClick = { onRequireAuth(onSave) },
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
       ) {
@@ -500,10 +603,10 @@ fun DipChartEditorTab(
                 Text("Volume: ${String.format(Locale.US, "%.2f", vol)} Litres", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
               }
               Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconButton(onClick = { editingIndex = index }) {
+                IconButton(onClick = { onRequireAuth { editingIndex = index } }) {
                   Icon(Icons.Default.Edit, contentDescription = "Edit Point", tint = MaterialTheme.colorScheme.primary)
                 }
-                IconButton(onClick = { onDeletePoint(index) }) {
+                IconButton(onClick = { onRequireAuth { onDeletePoint(index) } }) {
                   Icon(Icons.Default.Delete, contentDescription = "Delete Point", tint = MaterialTheme.colorScheme.error)
                 }
               }
@@ -562,6 +665,8 @@ fun DipChartEditorTab(
 fun FractionsEditorTab(
   tank: Tank,
   fracValues: MutableMap<Int, String>,
+  isUnlocked: Boolean,
+  onRequireAuth: (() -> Unit) -> Unit,
   onValueChange: (Int, String) -> Unit,
   onAutoFillRate: (Double) -> Unit,
   onSave: () -> Unit
@@ -582,7 +687,7 @@ fun FractionsEditorTab(
           verticalAlignment = Alignment.CenterVertically
         ) {
           OutlinedButton(
-            onClick = { showRateDialog = true },
+            onClick = { onRequireAuth { showRateDialog = true } },
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
           ) {
             Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -590,7 +695,7 @@ fun FractionsEditorTab(
             Text("Auto-fill by Rate (L/mm)")
           }
           Button(
-            onClick = onSave,
+            onClick = { onRequireAuth(onSave) },
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
           ) {
             Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -634,8 +739,9 @@ fun FractionsEditorTab(
 
             OutlinedTextField(
               value = fracValues[mm] ?: "",
-              onValueChange = { onValueChange(mm, it) },
-              label = { Text("Volume (L)") },
+              onValueChange = { if (isUnlocked) onValueChange(mm, it) else onRequireAuth {} },
+              readOnly = !isUnlocked,
+              label = { Text(if (isUnlocked) "Volume (L)" else "Locked 🔒") },
               singleLine = true,
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
               modifier = Modifier.width(160.dp)
@@ -683,6 +789,7 @@ fun FractionsEditorTab(
 fun N2ChartEditorTab(
   tank: Tank,
   n2Rows: List<N2Row>,
+  onRequireAuth: (() -> Unit) -> Unit,
   onAddPoint: (Double, Double) -> Unit,
   onEditPoint: (Int, Double, Double) -> Unit,
   onDeletePoint: (Int) -> Unit,
@@ -697,12 +804,12 @@ fun N2ChartEditorTab(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically
     ) {
-      Button(onClick = { showAddDialog = true }) {
+      Button(onClick = { onRequireAuth { showAddDialog = true } }) {
         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(4.dp))
         Text("Add N2 Point")
       }
-      Button(onClick = onSave) {
+      Button(onClick = { onRequireAuth(onSave) }) {
         Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(4.dp))
         Text("Save N2 Chart")
@@ -729,10 +836,10 @@ fun N2ChartEditorTab(
                 Text("Volume: ${v} Litres", style = MaterialTheme.typography.bodySmall)
               }
               Row {
-                IconButton(onClick = { editingIndex = index }) {
+                IconButton(onClick = { onRequireAuth { editingIndex = index } }) {
                   Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
                 }
-                IconButton(onClick = { onDeletePoint(index) }) {
+                IconButton(onClick = { onRequireAuth { onDeletePoint(index) } }) {
                   Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
                 }
               }

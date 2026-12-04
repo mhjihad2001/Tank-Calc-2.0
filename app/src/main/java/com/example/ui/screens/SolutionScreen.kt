@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.*
 import com.example.engine.ExportUtils
 import com.example.ui.components.AppScreen
+import com.example.ui.components.AuthSession
+import com.example.ui.components.PasswordDialog
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -50,10 +52,23 @@ fun SolutionScreen(
   onBack: (() -> Unit)? = null
 ) {
   val context = LocalContext.current
+  val settings by repository.settings.collectAsState()
   val dosingTanks by repository.dosingTanks.collectAsState()
   val chemicals by repository.chemicals.collectAsState()
   val presets by repository.solutionPresets.collectAsState()
   val batches by repository.solutionBatches.collectAsState()
+
+  var showPresetPasswordDialog by remember { mutableStateOf(false) }
+  var pendingPresetAuthAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+  fun requirePresetAuth(action: () -> Unit) {
+    if (AuthSession.isUnlocked()) {
+      action()
+    } else {
+      pendingPresetAuthAction = action
+      showPresetPasswordDialog = true
+    }
+  }
 
   var draftSavedIndicator by remember { mutableStateOf(false) }
   var showClearConfirm by remember { mutableStateOf(false) }
@@ -258,12 +273,14 @@ fun SolutionScreen(
           onDismissRequest = { showOverflowMenu = false }
         ) {
           DropdownMenuItem(
-            text = { Text("Add New Preset") },
+            text = { Text("Add New Preset 🔒") },
             leadingIcon = { Icon(Icons.Default.AddCircleOutline, contentDescription = null) },
             onClick = {
               showOverflowMenu = false
-              editingPreset = null
-              showPresetEditorDialog = true
+              requirePresetAuth {
+                editingPreset = null
+                showPresetEditorDialog = true
+              }
             }
           )
           HorizontalDivider()
@@ -298,11 +315,13 @@ fun SolutionScreen(
             Text("Solution Presets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             TextButton(
               onClick = {
-                editingPreset = activePreset
-                showPresetEditorDialog = true
+                requirePresetAuth {
+                  editingPreset = activePreset
+                  showPresetEditorDialog = true
+                }
               }
             ) {
-              Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+              Icon(Icons.Default.Lock, contentDescription = "Protected", modifier = Modifier.size(14.dp))
               Spacer(modifier = Modifier.width(4.dp))
               Text("Edit Selected")
             }
@@ -1210,6 +1229,23 @@ fun SolutionScreen(
         TextButton(onClick = { showPresetEditorDialog = false }) {
           Text("Cancel")
         }
+      }
+    )
+  }
+
+  if (showPresetPasswordDialog) {
+    PasswordDialog(
+      title = "Preset Configuration Protected",
+      message = "Enter master password to add or edit solution presets:",
+      storedHash = settings.passwordHash,
+      onDismiss = {
+        showPresetPasswordDialog = false
+        pendingPresetAuthAction = null
+      },
+      onSuccess = {
+        showPresetPasswordDialog = false
+        pendingPresetAuthAction?.invoke()
+        pendingPresetAuthAction = null
       }
     )
   }

@@ -48,8 +48,10 @@ import androidx.compose.ui.unit.sp
 import com.example.data.*
 import com.example.engine.*
 import com.example.ui.components.AppScreen
+import com.example.ui.components.AuthSession
 import com.example.ui.components.IndustrialKeypadDock
 import com.example.ui.components.NumberInput
+import com.example.ui.components.PasswordDialog
 import com.example.ui.components.ProductBadge
 import com.example.ui.components.SunlightModeToggleAction
 import com.example.ui.components.TankPickerSheet
@@ -88,6 +90,18 @@ fun DipCalcScreen(
 
   var showCalibrationEditor by remember { mutableStateOf(false) }
   var calibrationTankName by remember { mutableStateOf<String?>(null) }
+  var showCalibPasswordDialog by remember { mutableStateOf(false) }
+  var pendingCalibTankName by remember { mutableStateOf<String?>(null) }
+
+  fun openCalibrationWithAuth(tankName: String?) {
+    if (AuthSession.isUnlocked()) {
+      calibrationTankName = tankName
+      showCalibrationEditor = true
+    } else {
+      pendingCalibTankName = tankName
+      showCalibPasswordDialog = true
+    }
+  }
 
   androidx.activity.compose.BackHandler(enabled = showCalibrationEditor) {
     showCalibrationEditor = false
@@ -100,6 +114,24 @@ fun DipCalcScreen(
       onBack = { showCalibrationEditor = false }
     )
     return
+  }
+
+  if (showCalibPasswordDialog) {
+    PasswordDialog(
+      title = "Master Password Required",
+      message = "Enter master password to open Calibration & Fractions Configuration:",
+      storedHash = settings.passwordHash,
+      onDismiss = {
+        showCalibPasswordDialog = false
+        pendingCalibTankName = null
+      },
+      onSuccess = {
+        showCalibPasswordDialog = false
+        calibrationTankName = pendingCalibTankName
+        pendingCalibTankName = null
+        showCalibrationEditor = true
+      }
+    )
   }
 
   Scaffold(
@@ -123,10 +155,9 @@ fun DipCalcScreen(
               modifier = Modifier.padding(end = 4.dp)
             )
             IconButton(onClick = {
-              calibrationTankName = tanks.firstOrNull()?.name
-              showCalibrationEditor = true
+              openCalibrationWithAuth(tanks.firstOrNull()?.name)
             }) {
-              Icon(Icons.Default.TableChart, contentDescription = "Edit Calibration & Fractions")
+              Icon(Icons.Default.TableChart, contentDescription = "Edit Calibration & Fractions (Protected)")
             }
           }
         )
@@ -165,29 +196,20 @@ fun DipCalcScreen(
           products = products,
           settings = settings,
           repository = repository,
-          onOpenCalibration = { tName ->
-            calibrationTankName = tName
-            showCalibrationEditor = true
-          }
+          onOpenCalibration = { tName -> openCalibrationWithAuth(tName) }
         )
         1 -> SingleVolumeToDipContent(
           tanks = tanks,
           products = products,
           settings = settings,
-          onOpenCalibration = { tName ->
-            calibrationTankName = tName
-            showCalibrationEditor = true
-          }
+          onOpenCalibration = { tName -> openCalibrationWithAuth(tName) }
         )
         2 -> BulkDipSheetContent(
           tanks = tanks,
           products = products,
           settings = settings,
           repository = repository,
-          onOpenCalibration = { tName ->
-            calibrationTankName = tName
-            showCalibrationEditor = true
-          }
+          onOpenCalibration = { tName -> openCalibrationWithAuth(tName) }
         )
       }
     }

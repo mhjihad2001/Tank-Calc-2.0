@@ -10,6 +10,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.Chemical
 import com.example.data.DosingTank
 import com.example.data.TankRepository
+import com.example.ui.components.AuthSession
+import com.example.ui.components.PasswordDialog
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -30,6 +34,21 @@ fun InjectionSetupScreen(repository: TankRepository, onBack: () -> Unit) {
   val context = LocalContext.current
   val dosingTanks by repository.dosingTanks.collectAsState()
   val chemicals by repository.chemicals.collectAsState()
+  val settings by repository.settings.collectAsState()
+
+  var isUnlocked by remember { mutableStateOf(AuthSession.isUnlocked()) }
+  var showPasswordDialog by remember { mutableStateOf(false) }
+  var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+  fun requireAuth(action: () -> Unit) {
+    if (isUnlocked && AuthSession.isUnlocked()) {
+      action()
+    } else {
+      isUnlocked = false
+      pendingAction = action
+      showPasswordDialog = true
+    }
+  }
 
   var selectedTab by remember { mutableStateOf(0) }
 
@@ -58,12 +77,29 @@ fun InjectionSetupScreen(repository: TankRepository, onBack: () -> Unit) {
         },
         actions = {
           IconButton(onClick = {
-            if (selectedTab == 0) {
-              editingTank = null
-              showTankDialog = true
+            if (isUnlocked && AuthSession.isUnlocked()) {
+              AuthSession.lock()
+              isUnlocked = false
+              Toast.makeText(context, "Configuration locked", Toast.LENGTH_SHORT).show()
             } else {
-              editingChem = null
-              showChemDialog = true
+              requireAuth { isUnlocked = true }
+            }
+          }) {
+            Icon(
+              imageVector = if (isUnlocked && AuthSession.isUnlocked()) Icons.Default.LockOpen else Icons.Default.Lock,
+              contentDescription = "Configuration Lock",
+              tint = if (isUnlocked && AuthSession.isUnlocked()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+          }
+          IconButton(onClick = {
+            requireAuth {
+              if (selectedTab == 0) {
+                editingTank = null
+                showTankDialog = true
+              } else {
+                editingChem = null
+                showChemDialog = true
+              }
             }
           }) {
             Icon(Icons.Default.Add, contentDescription = "Add")
@@ -102,10 +138,12 @@ fun InjectionSetupScreen(repository: TankRepository, onBack: () -> Unit) {
                 Text("Capacity: ${String.format(java.util.Locale.US, "%.1f", tank.capacityLiters)} L | Linked Chem: ${tank.linkedChemicalName}")
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                  TextButton(onClick = { editingTank = tank; showTankDialog = true }) { Text("Edit") }
+                  TextButton(onClick = { requireAuth { editingTank = tank; showTankDialog = true } }) { Text("Edit") }
                   TextButton(onClick = {
-                    repository.deleteDosingTank(tank.id)
-                    Toast.makeText(context, "Deleted tank", Toast.LENGTH_SHORT).show()
+                    requireAuth {
+                      repository.deleteDosingTank(tank.id)
+                      Toast.makeText(context, "Deleted tank", Toast.LENGTH_SHORT).show()
+                    }
                   }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
               }
@@ -130,10 +168,12 @@ fun InjectionSetupScreen(repository: TankRepository, onBack: () -> Unit) {
                 Text("Basis Stream: ${chem.dosingBasisStreamName}")
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                  TextButton(onClick = { editingChem = chem; showChemDialog = true }) { Text("Edit") }
+                  TextButton(onClick = { requireAuth { editingChem = chem; showChemDialog = true } }) { Text("Edit") }
                   TextButton(onClick = {
-                    repository.deleteChemical(chem.id)
-                    Toast.makeText(context, "Deleted chemical", Toast.LENGTH_SHORT).show()
+                    requireAuth {
+                      repository.deleteChemical(chem.id)
+                      Toast.makeText(context, "Deleted chemical", Toast.LENGTH_SHORT).show()
+                    }
                   }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
               }
@@ -166,6 +206,23 @@ fun InjectionSetupScreen(repository: TankRepository, onBack: () -> Unit) {
           showChemDialog = false
           editingChem = null
           Toast.makeText(context, "Chemical saved", Toast.LENGTH_SHORT).show()
+        }
+      )
+    }
+    if (showPasswordDialog) {
+      PasswordDialog(
+        title = "Configuration Protected",
+        message = "Enter master password to modify injection setup:",
+        storedHash = settings.passwordHash,
+        onDismiss = {
+          showPasswordDialog = false
+          pendingAction = null
+        },
+        onSuccess = {
+          isUnlocked = true
+          showPasswordDialog = false
+          pendingAction?.invoke()
+          pendingAction = null
         }
       )
     }

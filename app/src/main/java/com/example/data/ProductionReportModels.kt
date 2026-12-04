@@ -380,6 +380,8 @@ data class ProductionReportOtherData(
   val feedCompositionText: String = "Temane (73%)+ERL(22%)+Local(3%)+DSN(2%)",
   val tanksUsedText: String = "",
   val rawCategoryOpenings: Map<String, Double> = emptyMap(),
+  val rawCategoryProcessed: Map<String, Double> = emptyMap(),
+  val rawCategoryPhysicals: Map<String, Double> = emptyMap(),
   val octaneBalancingOverride: Double? = null,
   val msBalancingOverride: Double? = null
 ) {

@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.CruReactorBed
 import com.example.data.TankRepository
 import com.example.engine.CruEngine
+import com.example.ui.components.AuthSession
+import com.example.ui.components.PasswordDialog
 
 enum class FeedRateUnit(val label: String) {
   TON_PER_HR("t/h"),
@@ -45,6 +47,7 @@ fun CruToolsTab(
 ) {
   val context = LocalContext.current
   val beds by repository.cruReactorBeds.collectAsState()
+  val settings by repository.settings.collectAsState()
 
   // 1. Bed Temperatures state (Tin, Tout for each bed)
   // 1. Bed Temperatures state (Tin, Tout for each bed)
@@ -156,8 +159,9 @@ fun CruToolsTab(
     CruEngine.calculateH2HcRatio(recycleFlow, h2Purity, feedMass)
   }
 
-  // Edit bed dialog state
+  // Edit bed dialog state (Master Password protected)
   var showEditBedDialog by remember { mutableStateOf(false) }
+  var showBedsPasswordDialog by remember { mutableStateOf(false) }
 
   Column(
     modifier = modifier
@@ -183,8 +187,14 @@ fun CruToolsTab(
             Spacer(modifier = Modifier.width(8.dp))
             Text("WAIT / WABT Multi-Bed Calculator", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
           }
-          IconButton(onClick = { showEditBedDialog = true }) {
-            Icon(Icons.Default.Settings, contentDescription = "Edit Beds", tint = MaterialTheme.colorScheme.primary)
+          IconButton(onClick = {
+            if (AuthSession.isUnlocked()) {
+              showEditBedDialog = true
+            } else {
+              showBedsPasswordDialog = true
+            }
+          }) {
+            Icon(Icons.Default.Settings, contentDescription = "Edit Beds (Password Protected)", tint = MaterialTheme.colorScheme.primary)
           }
         }
 
@@ -620,6 +630,19 @@ fun CruToolsTab(
         }
       }
     }
+  }
+
+  if (showBedsPasswordDialog) {
+    PasswordDialog(
+      title = "Configuration Protected",
+      message = "Enter master password to edit CRU reactor beds configuration:",
+      storedHash = settings.passwordHash,
+      onDismiss = { showBedsPasswordDialog = false },
+      onSuccess = {
+        showBedsPasswordDialog = false
+        showEditBedDialog = true
+      }
+    )
   }
 
   // Edit Beds Dialog

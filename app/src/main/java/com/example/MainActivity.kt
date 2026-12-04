@@ -339,8 +339,10 @@ class MainActivity : ComponentActivity() {
                 moreSubScreen = MoreSubScreen.TANKS
               }
               MenuDestination.CALIBRATION_EDITOR -> {
-                selectedTab = MainTab.MORE
-                moreSubScreen = MoreSubScreen.CALIBRATION
+                requireMenuAuth {
+                  selectedTab = MainTab.MORE
+                  moreSubScreen = MoreSubScreen.CALIBRATION
+                }
               }
               MenuDestination.PRODUCT_MASTER -> {
                 showProductManagerFromMenu = true

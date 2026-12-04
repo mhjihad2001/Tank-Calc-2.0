@@ -1139,8 +1139,10 @@ object ProductionReportEngine {
 
       val op = todaySnapshot.otherData.rawCategoryOpenings[rawCfg.itemCode] ?: openingFromSplits
       val rec = todaySnapshot.otherData.rawCategoryReceipts[rawCfg.itemCode] ?: receivedFromSplits
-      val cl = op + rec - usedFromSplits
-      val phys = if (abs(closingFromSplits) > 0.001) closingFromSplits else cl
+      val proc = todaySnapshot.otherData.rawCategoryProcessed[rawCfg.itemCode] ?: usedFromSplits
+      val cl = op + rec - proc
+      val physDefault = if (abs(closingFromSplits) > 0.001) closingFromSplits else cl
+      val phys = todaySnapshot.otherData.rawCategoryPhysicals[rawCfg.itemCode] ?: physDefault
 
       rows.add(
         ErpRowData(
@@ -1150,7 +1152,7 @@ object ProductionReportEngine {
           productionOrReceived = rec,
           usedForBlending = 0.0,
           delivered = 0.0,
-          internalUseOrEvap = usedFromSplits,
+          internalUseOrEvap = proc,
           closingStock = cl,
           physicalStock = phys,
           difference = cl - phys,
