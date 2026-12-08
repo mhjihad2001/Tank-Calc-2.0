@@ -1,9 +1,12 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,6 +43,7 @@ import com.example.ui.components.VcfVccTableEditorDialog
 import com.example.ui.components.formatCloudSyncTimestamp
 import com.example.ui.components.shortLabel
 import kotlinx.coroutines.launch
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -1334,6 +1338,61 @@ fun VcfSettingsScreen(
               }
             }
 
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              OutlinedButton(
+                onClick = {
+                  haptics.trigger(com.example.engine.HapticEvent.MODE_SWITCH)
+                  val pdfUri = extractBundledUserGuideUri(context)
+                  if (pdfUri == null) {
+                    Toast.makeText(context, "User Guide PDF not found.", Toast.LENGTH_SHORT).show()
+                  } else {
+                    try {
+                      val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(pdfUri, "application/pdf")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                      }
+                      context.startActivity(Intent.createChooser(viewIntent, "Open Tank Calc User Guide"))
+                    } catch (_: Exception) {
+                      Toast.makeText(context, "No PDF viewer app found. Use Share PDF to export.", Toast.LENGTH_LONG).show()
+                    }
+                  }
+                },
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("settings_open_user_guide_button")
+              ) {
+                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("User Guide (PDF)", maxLines = 1)
+              }
+
+              OutlinedButton(
+                onClick = {
+                  haptics.trigger(com.example.engine.HapticEvent.MODE_SWITCH)
+                  val pdfUri = extractBundledUserGuideUri(context)
+                  if (pdfUri == null) {
+                    Toast.makeText(context, "User Guide PDF not found.", Toast.LENGTH_SHORT).show()
+                  } else {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                      type = "application/pdf"
+                      putExtra(Intent.EXTRA_STREAM, pdfUri)
+                      putExtra(Intent.EXTRA_SUBJECT, "Tank Calc v1.0.6 User Guide")
+                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Share User Guide (PDF)"))
+                  }
+                },
+                modifier = Modifier.testTag("settings_share_user_guide_button")
+              ) {
+                Icon(Icons.Default.Share, contentDescription = "Share User Guide", modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Share")
+              }
+            }
+
             // Optional configurable Update Source URL (Master Password protected)
             TextButton(
               onClick = {
@@ -1810,3 +1869,18 @@ fun VcfSettingsScreen(
     }
   }
 }
+
+private fun extractBundledUserGuideUri(context: Context): Uri? {
+  return try {
+    val outFile = File(context.cacheDir, "Tank_Calc_User_Guide.pdf")
+    context.assets.open("Tank_Calc_User_Guide.pdf").use { input ->
+      outFile.outputStream().use { output ->
+        input.copyTo(output)
+      }
+    }
+    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+  } catch (_: Exception) {
+    null
+  }
+}
+
