@@ -31,6 +31,7 @@ import com.example.engine.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.text.font.FontFamily
 import com.example.ui.components.AppScreen
+import com.example.ui.components.DeleteConfirmDialog
 import com.example.ui.components.DensityRefAndMethodSelector
 import com.example.ui.components.ProductBadge
 import com.example.ui.components.TankPickerSheet
@@ -93,6 +94,7 @@ fun LossScreen(repository: TankRepository) {
   // Current editing report ID (null = new report)
   var editingReportId by remember { mutableStateOf<String?>(null) }
   var showSavedReportsSheet by remember { mutableStateOf(false) }
+  var reportToDelete by remember { mutableStateOf<LossReport?>(null) }
   var showBlendRecordsHelper by remember { mutableStateOf(false) }
   var draftSavedIndicator by remember { mutableStateOf(false) }
   var showClearConfirm by remember { mutableStateOf(false) }
@@ -1682,8 +1684,7 @@ fun LossScreen(repository: TankRepository) {
 
                       // Delete report
                       IconButton(onClick = {
-                        repository.deleteLossReport(r.id)
-                        Toast.makeText(context, "Deleted report", Toast.LENGTH_SHORT).show()
+                        reportToDelete = r
                       }) {
                         Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
                       }
@@ -1695,6 +1696,20 @@ fun LossScreen(repository: TankRepository) {
           }
         }
       }
+    }
+
+    reportToDelete?.let { rep ->
+      val periodTitle = ExportUtils.getPeriodReportTitle(rep.startTime, rep.endTime)
+      DeleteConfirmDialog(
+        title = "Delete Loss Report?",
+        message = "Are you sure you want to delete the saved loss report for $periodTitle?",
+        onConfirm = {
+          repository.deleteLossReport(rep.id)
+          Toast.makeText(context, "Deleted report", Toast.LENGTH_SHORT).show()
+          reportToDelete = null
+        },
+        onDismiss = { reportToDelete = null }
+      )
     }
 
     if (showTableEditor) {
@@ -1724,6 +1739,7 @@ fun BlendingLineEditor(
   }
   var timeInput by remember(line.time) { mutableStateOf(line.time ?: "") }
   var expandedDestPicker by remember { mutableStateOf(false) }
+  var showDeleteConfirm by remember { mutableStateOf(false) }
 
   Card(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1762,7 +1778,7 @@ fun BlendingLineEditor(
           singleLine = true
         )
 
-        IconButton(onClick = onDelete) {
+        IconButton(onClick = { showDeleteConfirm = true }) {
           Icon(Icons.Default.Close, contentDescription = "Remove line", tint = MaterialTheme.colorScheme.error)
         }
       }
@@ -1812,6 +1828,20 @@ fun BlendingLineEditor(
         }
       }
     }
+  }
+
+  if (showDeleteConfirm) {
+    val destLabel = line.destinationTankName?.let { " -> $it" } ?: ""
+    DeleteConfirmDialog(
+      title = "Remove Blending Line?",
+      message = "Are you sure you want to remove this blending transfer line$destLabel?",
+      confirmLabel = "Remove",
+      onConfirm = {
+        showDeleteConfirm = false
+        onDelete()
+      },
+      onDismiss = { showDeleteConfirm = false }
+    )
   }
 }
 

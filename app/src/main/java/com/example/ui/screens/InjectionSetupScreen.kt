@@ -25,6 +25,7 @@ import com.example.data.Chemical
 import com.example.data.DosingTank
 import com.example.data.TankRepository
 import com.example.ui.components.AuthSession
+import com.example.ui.components.DeleteConfirmDialog
 import com.example.ui.components.PasswordDialog
 import java.util.UUID
 
@@ -53,9 +54,11 @@ fun InjectionSetupScreen(repository: TankRepository, onBack: () -> Unit) {
   var selectedTab by remember { mutableStateOf(0) }
 
   var editingTank by remember { mutableStateOf<DosingTank?>(null) }
+  var tankToDelete by remember { mutableStateOf<DosingTank?>(null) }
   var showTankDialog by remember { mutableStateOf(false) }
 
   var editingChem by remember { mutableStateOf<Chemical?>(null) }
+  var chemToDelete by remember { mutableStateOf<Chemical?>(null) }
   var showChemDialog by remember { mutableStateOf(false) }
 
   Scaffold(
@@ -141,8 +144,7 @@ fun InjectionSetupScreen(repository: TankRepository, onBack: () -> Unit) {
                   TextButton(onClick = { requireAuth { editingTank = tank; showTankDialog = true } }) { Text("Edit") }
                   TextButton(onClick = {
                     requireAuth {
-                      repository.deleteDosingTank(tank.id)
-                      Toast.makeText(context, "Deleted tank", Toast.LENGTH_SHORT).show()
+                      tankToDelete = tank
                     }
                   }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
@@ -171,8 +173,7 @@ fun InjectionSetupScreen(repository: TankRepository, onBack: () -> Unit) {
                   TextButton(onClick = { requireAuth { editingChem = chem; showChemDialog = true } }) { Text("Edit") }
                   TextButton(onClick = {
                     requireAuth {
-                      repository.deleteChemical(chem.id)
-                      Toast.makeText(context, "Deleted chemical", Toast.LENGTH_SHORT).show()
+                      chemToDelete = chem
                     }
                   }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
@@ -224,6 +225,32 @@ fun InjectionSetupScreen(repository: TankRepository, onBack: () -> Unit) {
           pendingAction?.invoke()
           pendingAction = null
         }
+      )
+    }
+
+    tankToDelete?.let { t ->
+      DeleteConfirmDialog(
+        title = "Delete Dosing Tank '${t.name}'?",
+        message = "Are you sure you want to permanently remove dosing tank '${t.name}' from injection setup?",
+        onConfirm = {
+          repository.deleteDosingTank(t.id)
+          Toast.makeText(context, "Deleted tank", Toast.LENGTH_SHORT).show()
+          tankToDelete = null
+        },
+        onDismiss = { tankToDelete = null }
+      )
+    }
+
+    chemToDelete?.let { c ->
+      DeleteConfirmDialog(
+        title = "Delete Chemical '${c.name}'?",
+        message = "Are you sure you want to permanently remove chemical '${c.name}' from injection setup?",
+        onConfirm = {
+          repository.deleteChemical(c.id)
+          Toast.makeText(context, "Deleted chemical", Toast.LENGTH_SHORT).show()
+          chemToDelete = null
+        },
+        onDismiss = { chemToDelete = null }
       )
     }
   }

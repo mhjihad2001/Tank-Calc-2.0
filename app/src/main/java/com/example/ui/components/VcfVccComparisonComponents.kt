@@ -607,6 +607,8 @@ private fun CoefficientTableEditorBody(
   onRowsChange: (List<DensityCoefficientRow>) -> Unit,
   onResetDefault: () -> Unit
 ) {
+  var deleteRowIdx by remember { mutableStateOf<Int?>(null) }
+
   Column(
     modifier = Modifier.fillMaxSize(),
     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -724,9 +726,7 @@ private fun CoefficientTableEditorBody(
           IconButton(
             onClick = {
               if (rows.size > 1) {
-                val updated = rows.toMutableList()
-                updated.removeAt(idx)
-                onRowsChange(updated)
+                deleteRowIdx = idx
               }
             },
             modifier = Modifier.size(36.dp)
@@ -740,6 +740,25 @@ private fun CoefficientTableEditorBody(
           }
         }
       }
+    }
+  }
+
+  deleteRowIdx?.let { idx ->
+    val targetRow = rows.getOrNull(idx)
+    if (targetRow != null) {
+      DeleteConfirmDialog(
+        title = "Delete Table Row?",
+        message = "Remove density bound row #${idx + 1} (${targetRow.lowerBound} -> ${targetRow.coefficient})?",
+        onConfirm = {
+          if (rows.size > 1 && idx in rows.indices) {
+            val updated = rows.toMutableList()
+            updated.removeAt(idx)
+            onRowsChange(updated)
+          }
+          deleteRowIdx = null
+        },
+        onDismiss = { deleteRowIdx = null }
+      )
     }
   }
 }

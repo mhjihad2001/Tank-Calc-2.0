@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.*
 import com.example.engine.*
 import com.example.ui.components.AuthSession
+import com.example.ui.components.DeleteConfirmDialog
 import com.example.ui.components.DualProductionLossCard
 import com.example.ui.components.IndustrialKeypadDock
 import com.example.ui.components.PasswordDialog
@@ -596,6 +597,7 @@ fun ProductionReportScreen(repository: TankRepository) {
   }
 
   // Saved Days History Dialog
+  var daySnapshotToDelete by remember { mutableStateOf<ProductionReportDaySnapshot?>(null) }
   if (showSavedDaysDialog) {
     AlertDialog(
       onDismissRequest = { showSavedDaysDialog = false },
@@ -629,7 +631,7 @@ fun ProductionReportScreen(repository: TankRepository) {
                     }) {
                       Text("Load Today")
                     }
-                    IconButton(onClick = { repository.deleteProductionReportDay(snap.dateStr) }) {
+                    IconButton(onClick = { daySnapshotToDelete = snap }) {
                       Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
                     }
                   }
@@ -642,6 +644,19 @@ fun ProductionReportScreen(repository: TankRepository) {
       confirmButton = {
         TextButton(onClick = { showSavedDaysDialog = false }) { Text("Close") }
       }
+    )
+  }
+
+  daySnapshotToDelete?.let { snap ->
+    DeleteConfirmDialog(
+      title = "Delete Report '${snap.dateStr}'?",
+      message = "This will permanently delete the saved Production & ERP snapshot for ${snap.dateStr} (${snap.tankEntries.size} tanks recorded). Are you sure?",
+      onConfirm = {
+        repository.deleteProductionReportDay(snap.dateStr)
+        Toast.makeText(context, "Deleted report for ${snap.dateStr}", Toast.LENGTH_SHORT).show()
+        daySnapshotToDelete = null
+      },
+      onDismiss = { daySnapshotToDelete = null }
     )
   }
 
@@ -762,6 +777,7 @@ fun ProductionReportInputTab(
 
   var activeCell by remember { mutableStateOf<GridCellCoordinate?>(null) }
   var activeLedgerCell by remember { mutableStateOf<LedgerCellCoordinate?>(null) }
+  var movementToDelete by remember { mutableStateOf<LedgerRowItem?>(null) }
   var tankForRoleSheet by remember { mutableStateOf<Tank?>(null) }
   var movementDialogInfo by remember { mutableStateOf<Pair<Tank, Boolean>?>(null) } // Optional detail popup if needed
   var tankToUpdatePrev by remember { mutableStateOf<Tank?>(null) }
@@ -1815,17 +1831,7 @@ fun ProductionReportInputTab(
                           ) {
                             IconButton(
                               onClick = {
-                                val map = todaySnapshot.tankEntries.toMutableMap()
-                                val curr = map[tank.name] ?: ProductionReportTankEntry(tankName = tank.name)
-                                map[tank.name] = if (item.isReceived) {
-                                  curr.copy(receivedEntries = curr.receivedEntries.filterNot { it.id == item.entry.id })
-                                } else {
-                                  curr.copy(deliveredEntries = curr.deliveredEntries.filterNot { it.id == item.entry.id })
-                                }
-                                onUpdateTodaySnapshot(todaySnapshot.copy(tankEntries = map))
-                                if (activeLedgerCell?.entryId == item.entry.id) {
-                                  activeLedgerCell = null
-                                }
+                                movementToDelete = item
                               },
                               modifier = Modifier.size(32.dp)
                             ) {
@@ -2465,6 +2471,30 @@ fun ProductionReportInputTab(
       }
     )
   }
+
+  movementToDelete?.let { item ->
+    val movementTypeLabel = if (item.isReceived) "Receiving" else "Delivery"
+    DeleteConfirmDialog(
+      title = "Remove $movementTypeLabel Batch?",
+      message = "Remove $movementTypeLabel batch #${item.entryIndex + 1} for ${item.tank.name}?",
+      confirmLabel = "Remove",
+      onConfirm = {
+        val map = todaySnapshot.tankEntries.toMutableMap()
+        val curr = map[item.tank.name] ?: ProductionReportTankEntry(tankName = item.tank.name)
+        map[item.tank.name] = if (item.isReceived) {
+          curr.copy(receivedEntries = curr.receivedEntries.filterNot { it.id == item.entry.id })
+        } else {
+          curr.copy(deliveredEntries = curr.deliveredEntries.filterNot { it.id == item.entry.id })
+        }
+        onUpdateTodaySnapshot(todaySnapshot.copy(tankEntries = map))
+        if (activeLedgerCell?.entryId == item.entry.id) {
+          activeLedgerCell = null
+        }
+        movementToDelete = null
+      },
+      onDismiss = { movementToDelete = null }
+    )
+  }
 }
 
 /**
@@ -2491,6 +2521,7 @@ fun MovementEntriesDialog(
       }
     )
   }
+  var deleteEntryIndex by remember { mutableStateOf<Int?>(null) }
 
   val unitLabel = if (unit == UnitType.M3) "m³" else "L"
   val totalNatLitres = entries.sumOf { it.volumeNatural }
@@ -2534,7 +2565,7 @@ fun MovementEntriesDialog(
                   Text("Entry #${index + 1}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                   if (entries.size > 1) {
                     IconButton(
-                      onClick = { entries = entries.filterIndexed { i, _ -> i != index } },
+                      onClick = { deleteEntryIndex = index },
                       modifier = Modifier.size(24.dp)
                     ) {
                       Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
@@ -2645,6 +2676,18 @@ fun MovementEntriesDialog(
       }
     }
   )
+
+  deleteEntryIndex?.let { idxToDelete ->
+    DeleteConfirmDialog(
+      title = "Delete Entry #${idxToDelete + 1}?",
+      message = "Are you sure you want to remove movement entry #${idxToDelete + 1} for ${tank.name}?",
+      onConfirm = {
+        entries = entries.filterIndexed { i, _ -> i != idxToDelete }
+        deleteEntryIndex = null
+      },
+      onDismiss = { deleteEntryIndex = null }
+    )
+  }
 }
 
 /**
@@ -5189,6 +5232,7 @@ fun ProductionReportSetupTab(
 
   // Dialog states for tables
   var editingRowIndex by remember { mutableStateOf<Int?>(null) }
+  var deleteRowIndex by remember { mutableStateOf<Int?>(null) }
   var editBoundInput by remember { mutableStateOf("") }
   var editCoeffInput by remember { mutableStateOf("") }
   var showAddRowDialog by remember { mutableStateOf(false) }
@@ -5493,15 +5537,7 @@ fun ProductionReportSetupTab(
 
                     IconButton(
                       onClick = {
-                        if (isVcc) {
-                          val m = vccList.toMutableList()
-                          m.removeAt(origIdx)
-                          vccList = m
-                        } else {
-                          val m = vcf30List.toMutableList()
-                          m.removeAt(origIdx)
-                          vcf30List = m
-                        }
+                        deleteRowIndex = origIdx
                       },
                       modifier = Modifier.size(32.dp)
                     ) {
@@ -5611,6 +5647,30 @@ fun ProductionReportSetupTab(
   }
 
 
+
+  deleteRowIndex?.let { idxToDelete ->
+    val isVcc = selectedTableTab == 0
+    val targetRow = (if (isVcc) vccList else vcf30List).getOrNull(idxToDelete)
+    if (targetRow != null) {
+      DeleteConfirmDialog(
+        title = "Delete Coefficient Row #${idxToDelete + 1}?",
+        message = "Remove bound ${targetRow.lowerBound} (Coeff: ${String.format(Locale.US, "%.5f", targetRow.coefficient)}) from the ${if (isVcc) "VCC" else "VCF30"} table?",
+        onConfirm = {
+          if (isVcc) {
+            val m = vccList.toMutableList()
+            if (idxToDelete in m.indices) m.removeAt(idxToDelete)
+            vccList = m
+          } else {
+            val m = vcf30List.toMutableList()
+            if (idxToDelete in m.indices) m.removeAt(idxToDelete)
+            vcf30List = m
+          }
+          deleteRowIndex = null
+        },
+        onDismiss = { deleteRowIndex = null }
+      )
+    }
+  }
 
   // Dialog: Edit Table Row
   if (editingRowIndex != null) {

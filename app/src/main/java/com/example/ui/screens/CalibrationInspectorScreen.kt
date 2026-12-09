@@ -30,6 +30,7 @@ import com.example.engine.Calculators
 import com.example.engine.TankNameMatcher
 import com.example.engine.UnitUtils
 import com.example.ui.components.AuthSession
+import com.example.ui.components.DeleteConfirmDialog
 import com.example.ui.components.PasswordDialog
 import java.util.Locale
 
@@ -530,6 +531,7 @@ fun DipChartEditorTab(
   var showAddDialog by remember { mutableStateOf(false) }
   var showPasteDialog by remember { mutableStateOf(false) }
   var editingIndex by remember { mutableStateOf<Int?>(null) }
+  var deleteIndex by remember { mutableStateOf<Int?>(null) }
 
   Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     // Toolbar card
@@ -606,7 +608,7 @@ fun DipChartEditorTab(
                 IconButton(onClick = { onRequireAuth { editingIndex = index } }) {
                   Icon(Icons.Default.Edit, contentDescription = "Edit Point", tint = MaterialTheme.colorScheme.primary)
                 }
-                IconButton(onClick = { onRequireAuth { onDeletePoint(index) } }) {
+                IconButton(onClick = { onRequireAuth { deleteIndex = index } }) {
                   Icon(Icons.Default.Delete, contentDescription = "Delete Point", tint = MaterialTheme.colorScheme.error)
                 }
               }
@@ -645,6 +647,21 @@ fun DipChartEditorTab(
         editingIndex = null
       }
     )
+  }
+
+  deleteIndex?.let { idxToDelete ->
+    val row = dipRows.getOrNull(idxToDelete)
+    if (row != null) {
+      DeleteConfirmDialog(
+        title = "Delete Calibration Point?",
+        message = "Remove dip point ${String.format(Locale.US, "%.1f", row.dipMm)} mm from ${tank.name}'s calibration chart?",
+        onConfirm = {
+          onDeletePoint(idxToDelete)
+          deleteIndex = null
+        },
+        onDismiss = { deleteIndex = null }
+      )
+    }
   }
 
   // Batch Paste Dialog
@@ -797,6 +814,7 @@ fun N2ChartEditorTab(
 ) {
   var showAddDialog by remember { mutableStateOf(false) }
   var editingIndex by remember { mutableStateOf<Int?>(null) }
+  var deleteIndex by remember { mutableStateOf<Int?>(null) }
 
   Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(
@@ -839,7 +857,7 @@ fun N2ChartEditorTab(
                 IconButton(onClick = { onRequireAuth { editingIndex = index } }) {
                   Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
                 }
-                IconButton(onClick = { onRequireAuth { onDeletePoint(index) } }) {
+                IconButton(onClick = { onRequireAuth { deleteIndex = index } }) {
                   Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
                 }
               }
@@ -878,6 +896,21 @@ fun N2ChartEditorTab(
         editingIndex = null
       }
     )
+  }
+
+  deleteIndex?.let { idxToDelete ->
+    val r = n2Rows.getOrNull(idxToDelete)
+    if (r != null) {
+      DeleteConfirmDialog(
+        title = "Delete N2 Calibration Point?",
+        message = "Remove N2 water height point ${r.heightMm} mm from ${tank.name}'s calibration chart?",
+        onConfirm = {
+          onDeletePoint(idxToDelete)
+          deleteIndex = null
+        },
+        onDismiss = { deleteIndex = null }
+      )
+    }
   }
 }
 

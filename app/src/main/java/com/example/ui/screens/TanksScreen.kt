@@ -26,6 +26,7 @@ import com.example.ui.components.AppScreen
 import com.example.ui.components.AuthSession
 import com.example.ui.components.CloudImportDialog
 import com.example.ui.components.CloudImportMode
+import com.example.ui.components.DeleteConfirmDialog
 import com.example.ui.components.PasswordDialog
 import com.example.ui.components.ProductBadge
 import com.example.ui.components.VerifiedBackupRestoreFlow
@@ -46,6 +47,7 @@ fun TanksScreen(
   var showWorkbookImportDialog by remember { mutableStateOf(false) }
   var showCsvImportDialog by remember { mutableStateOf(false) }
   var editingTank by remember { mutableStateOf<Tank?>(null) }
+  var tankToDelete by remember { mutableStateOf<Tank?>(null) }
   var calibrationEditorTankName by remember { mutableStateOf<String?>(null) }
   var showCalibrationInspector by remember { mutableStateOf(false) }
   var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -186,8 +188,7 @@ fun TanksScreen(
               },
               onDelete = {
                 requireAuth {
-                  repository.deleteTank(tank.id)
-                  Toast.makeText(context, "Tank ${tank.name} deleted", Toast.LENGTH_SHORT).show()
+                  tankToDelete = tank
                 }
               },
               onEditCalibration = {
@@ -244,6 +245,19 @@ fun TanksScreen(
           editingTank = null
           Toast.makeText(context, "Tank ${tank.name} saved successfully", Toast.LENGTH_SHORT).show()
         }
+      )
+    }
+
+    tankToDelete?.let { t ->
+      DeleteConfirmDialog(
+        title = "Delete Tank '${t.name}'?",
+        message = "This will permanently delete tank '${t.name}' and all of its calibration data. Are you sure you want to proceed?",
+        onConfirm = {
+          repository.deleteTank(t.id)
+          Toast.makeText(context, "Tank ${t.name} deleted", Toast.LENGTH_SHORT).show()
+          tankToDelete = null
+        },
+        onDismiss = { tankToDelete = null }
       )
     }
 

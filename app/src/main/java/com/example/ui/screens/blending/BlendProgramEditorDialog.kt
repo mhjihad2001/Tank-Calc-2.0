@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.BlendProgram
 import com.example.data.BlendStage
 import com.example.data.Tank
+import com.example.ui.components.DeleteConfirmDialog
 import com.example.ui.components.TankPickerSheet
 import java.util.UUID
 
@@ -41,6 +42,7 @@ fun BlendProgramEditorDialog(
   var showTankPicker by remember { mutableStateOf(false) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
   var showDeleteConfirm by remember { mutableStateOf(false) }
+  var stageIndexToRemove by remember { mutableStateOf<Int?>(null) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -187,9 +189,7 @@ fun BlendProgramEditorDialog(
                     IconButton(
                       onClick = {
                         if (stages.size > 2) {
-                          val mutable = stages.toMutableList()
-                          mutable.removeAt(index)
-                          stages = mutable.mapIndexed { idx, s -> s.copy(orderIndex = idx) }
+                          stageIndexToRemove = index
                         }
                       },
                       enabled = stages.size > 2,
@@ -293,5 +293,25 @@ fun BlendProgramEditorDialog(
         TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
       }
     )
+  }
+
+  stageIndexToRemove?.let { idxToRemove ->
+    val targetStage = stages.getOrNull(idxToRemove)
+    if (targetStage != null) {
+      DeleteConfirmDialog(
+        title = "Remove Stage '${targetStage.stageName}'?",
+        message = "Are you sure you want to remove stage '${targetStage.stageName}' from this blend program?",
+        confirmLabel = "Remove",
+        onConfirm = {
+          if (stages.size > 2 && idxToRemove in stages.indices) {
+            val mutable = stages.toMutableList()
+            mutable.removeAt(idxToRemove)
+            stages = mutable.mapIndexed { idx, s -> s.copy(orderIndex = idx) }
+          }
+          stageIndexToRemove = null
+        },
+        onDismiss = { stageIndexToRemove = null }
+      )
+    }
   }
 }

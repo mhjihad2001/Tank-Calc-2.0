@@ -34,6 +34,7 @@ import com.example.data.*
 import com.example.engine.ExportUtils
 import com.example.ui.components.AppScreen
 import com.example.ui.components.AuthSession
+import com.example.ui.components.DeleteConfirmDialog
 import com.example.ui.components.PasswordDialog
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -1006,6 +1007,7 @@ fun SolutionScreen(
   }
 
   // BATCH HISTORY DIALOG
+  var batchToDelete by remember { mutableStateOf<SolutionBatchRecord?>(null) }
   if (showHistoryDialog) {
     AlertDialog(
       onDismissRequest = { showHistoryDialog = false },
@@ -1085,9 +1087,7 @@ fun SolutionScreen(
                     }
                     TextButton(
                       onClick = {
-                        val updated = batches.filter { it.id != b.id }
-                        repository.saveSolutionBatches(updated)
-                        Toast.makeText(context, "Batch deleted", Toast.LENGTH_SHORT).show()
+                        batchToDelete = b
                       }
                     ) {
                       Text("Delete", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
@@ -1104,6 +1104,20 @@ fun SolutionScreen(
           Text("Close")
         }
       }
+    )
+  }
+
+  batchToDelete?.let { b ->
+    DeleteConfirmDialog(
+      title = "Delete Batch Record?",
+      message = "Are you sure you want to delete the preparation batch '${b.presetName}' (${b.dateTime})?",
+      onConfirm = {
+        val updated = batches.filter { it.id != b.id }
+        repository.saveSolutionBatches(updated)
+        Toast.makeText(context, "Batch deleted", Toast.LENGTH_SHORT).show()
+        batchToDelete = null
+      },
+      onDismiss = { batchToDelete = null }
     )
   }
 

@@ -1,7 +1,7 @@
 {
-  "latest_build": 6,
-  "version_name": "1.0.6",
+  "latest_build": 7,
+  "version_name": "1.0.7",
   "apk_url": "https://github.com/mhjihad2001/Tank-Calc-2.0/releases/latest/download/app-release.apk",
   "force_update": false,
-  "changelog": "Added a complete 10-page professional PDF Operator & Engineering User Guide bundled directly inside Tank Calc, with one-tap Open PDF and Share PDF actions in App Settings -> About."
+  "changelog": "Added confirmation dialogs across all delete, remove, and clear-history actions throughout Tank Calc to prevent accidental data loss while preserving master configuration password protection."
 }

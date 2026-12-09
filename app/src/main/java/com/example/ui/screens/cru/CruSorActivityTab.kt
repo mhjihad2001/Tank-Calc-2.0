@@ -30,6 +30,7 @@ import com.example.data.PressureUnit
 import com.example.data.TankRepository
 import com.example.engine.CruEngine
 import com.example.engine.ExportUtils
+import com.example.ui.components.DeleteConfirmDialog
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -464,6 +465,7 @@ fun CruSorActivityTab(
   }
 
   // History & Export Dialog
+  var recordToDelete by remember { mutableStateOf<CruActivityRecord?>(null) }
   if (showHistoryDialog) {
     AlertDialog(
       onDismissRequest = { showHistoryDialog = false },
@@ -529,7 +531,7 @@ fun CruSorActivityTab(
                       Icon(Icons.Default.PictureAsPdf, contentDescription = "PDF", modifier = Modifier.size(16.dp))
                     }
                     IconButton(
-                      onClick = { repository.deleteCruActivityRecord(r.id) },
+                      onClick = { recordToDelete = r },
                       modifier = Modifier.size(32.dp)
                     ) {
                       Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
@@ -559,6 +561,19 @@ fun CruSorActivityTab(
           }
         }
       }
+    )
+  }
+
+  recordToDelete?.let { rec ->
+    DeleteConfirmDialog(
+      title = "Delete Activity Record?",
+      message = "Are you sure you want to delete the CRU Activity record from ${rec.dateTime} (Loss: ${"%.2f".format(rec.activityLoss)} °C)?",
+      onConfirm = {
+        repository.deleteCruActivityRecord(rec.id)
+        Toast.makeText(context, "Activity record deleted", Toast.LENGTH_SHORT).show()
+        recordToDelete = null
+      },
+      onDismiss = { recordToDelete = null }
     )
   }
 }

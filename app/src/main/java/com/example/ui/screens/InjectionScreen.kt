@@ -29,6 +29,7 @@ import com.example.data.*
 import com.example.engine.ExportUtils
 import com.example.ui.components.AppScreen
 import com.example.ui.components.AuthSession
+import com.example.ui.components.DeleteConfirmDialog
 import com.example.ui.components.PasswordDialog
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -76,6 +77,7 @@ fun InjectionScreen(
   var showSetupScreen by remember { mutableStateOf(false) }
   var showPasswordDialog by remember { mutableStateOf(false) }
   var showHistoryDialog by remember { mutableStateOf(false) }
+  var showClearHistoryConfirm by remember { mutableStateOf(false) }
   var showClearConfirm by remember { mutableStateOf(false) }
   var draftSavedIndicator by remember { mutableStateOf(false) }
   var showOverflowMenu by remember { mutableStateOf(false) }
@@ -1008,8 +1010,7 @@ fun InjectionScreen(
           if (savedRecords.isNotEmpty()) {
             TextButton(
               onClick = {
-                repository.saveInjectionRecords(emptyList())
-                Toast.makeText(context, "History cleared", Toast.LENGTH_SHORT).show()
+                showClearHistoryConfirm = true
               }
             ) {
               Text("Clear All", color = MaterialTheme.colorScheme.error)
@@ -1019,6 +1020,20 @@ fun InjectionScreen(
         dismissButton = {
           TextButton(onClick = { showHistoryDialog = false }) { Text("Close") }
         }
+      )
+    }
+
+    if (showClearHistoryConfirm) {
+      DeleteConfirmDialog(
+        title = "Clear All Injection History?",
+        message = "Are you sure you want to permanently delete all ${savedRecords.size} saved injection history record(s)?",
+        confirmLabel = "Clear All",
+        onConfirm = {
+          repository.saveInjectionRecords(emptyList())
+          Toast.makeText(context, "History cleared", Toast.LENGTH_SHORT).show()
+          showClearHistoryConfirm = false
+        },
+        onDismiss = { showClearHistoryConfirm = false }
       )
     }
 
